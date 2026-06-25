@@ -16,6 +16,7 @@ This scope owns:
 - `js/components.js`: `<x-component>` loading.
 - `js/AlpineStore.js`, `js/initializer.js`, `js/modals.js`, `js/confirmClick.js`, `js/device.js`, `js/sleep.js`, and `js/shortcuts.js`: shared client helpers.
 - `vendor/`: locally bundled third-party assets, fonts, Alpine, Ace, and Material Symbols.
+- `vendor/cytoscape/`: Cytoscape.js 3.34.0 UMD bundle and MIT license, copied from the npm package for the Topology tab.
 
 ## Local Contracts
 

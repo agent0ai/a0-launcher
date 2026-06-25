@@ -4,7 +4,7 @@ import { backgroundOperationForContainer, backgroundOperationLabel, progressLeve
 
 const STORAGE_KEY = "dm-active-tab";
 const DEFAULT_TAB = "sessions";
-const VALID_TABS = new Set(["versions", "sessions", "advanced", "settings"]);
+const VALID_TABS = new Set(["versions", "sessions", "topology", "advanced", "settings"]);
 const TAB_ALIASES = new Map([["installs", "versions"]]);
 const NAVIGATE_EVENT = "dm:navigate";
 
