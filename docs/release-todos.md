@@ -14,14 +14,15 @@ Public versions use two segments when the patch is zero, such as `1.8`; Electron
 
 ## Windows Runtime Matrix
 
-Use separate Launcher test state so saved Instances, credentials, and runtime preferences remain intact. Test a real independent Ubuntu WSL2 Engine with Desktop stopped; stopping Desktop alone does not establish a no-Desktop setup test. To exercise that setup path on a machine with Desktop installed, hide only Desktop installation discovery in the test harness and retain real WSL installation, Docker API calls, IPC, and renderer behavior.
+Use a disposable Windows host or VM for fresh Debian WSL2 setup. Ordinary WSL2 distros share a network namespace, and starting a second Engine can remove the first Engine's Docker bridge. Verify legacy Ubuntu reuse in a separate run. When masking Docker Desktop discovery, keep real WSL import, Docker API calls, IPC, and renderer behavior.
 
 | Host state | Expected result |
 | --- | --- |
 | Docker Desktop running; two named-pipe aliases | One runtime choice, identified by the shared daemon ID. |
 | Desktop installed but stopped; only Docker's private WSL distro | Offer Start Docker Desktop. Do not prepare a bridge or helper in the private distro. |
 | Desktop absent; WSL unavailable | Offer local runtime Setup with Windows approval/restart guidance. Remote Instances remain available. |
-| Desktop absent; WSL2 has no ordinary distro | Install Ubuntu, prepare its independent Engine, and remember the resulting endpoint. |
+| Desktop absent; WSL2 has no ordinary distro | Import Debian as `AgentZero-WSL`, prepare its independent Engine, and remember the endpoint. |
+| Desktop absent; legacy Ubuntu Engine | Reuse the existing Engine and its Instances. |
 | Desktop absent; ordinary WSL2 distro has no Engine | Install the Engine in that distro; do not confuse a Desktop-integrated client with an independent Engine. |
 | Independent WSL Engine running; Desktop stopped | Reuse WSL and offer installed Desktop as a separate stopped choice. |
 | Desktop and independent WSL Engine both reachable | Group aliases by daemon ID and offer the two distinct runtimes. |

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { access, mkdir as mkdirp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -267,6 +266,13 @@ test('WSL selection never falls back to Docker private distros or WSL1', () => {
   }
 });
 
+test('WSL selection keeps the Launcher-managed distro available after the default changes', () => {
+  const list = 'NAME STATE VERSION\n* Debian Running 2\nAgentZero-WSL Stopped 2\n';
+  assert.equal(selectWindowsWslDistro(list).name, 'AgentZero-WSL');
+  assert.equal(selectWindowsWslDistro(list, 'Debian').name, 'Debian');
+  assert.equal(selectWindowsWslDistro(list, '', true).name, 'Debian');
+});
+
 test('WSL bridge requires an ordinary installed Engine before creating helpers', { skip: process.platform !== 'win32' }, async () => {
   const privateDistros = 'NAME STATE VERSION\n* docker-desktop Running 2\ndocker-desktop-data Stopped 2\n';
   for (const { list, distro, expectedProbe } of [
@@ -463,16 +469,13 @@ test('generated WSL setup scripts propagate native PowerShell exit codes and out
   }
 });
 
-test('WindowsWslRuntime imports verified Ubuntu when WSL2 has no distro', async (t) => {
+test('WindowsWslRuntime imports Debian and prepares its Engine when WSL2 has no distro', async (t) => {
   const managedDir = await mkdtemp(path.join(os.tmpdir(), 'a0-runtime-'));
   const calls = [];
   const proxyCalls = [];
   try {
-    const archive = Buffer.from('Ubuntu rootfs fixture');
-    const checksum = createHash('sha256').update(archive).digest('hex');
-    t.mock.method(globalThis, 'fetch', async (url) => String(url).endsWith('SHA256SUMS')
-      ? new Response(['amd64', 'arm64'].map((arch) => `${checksum} *ubuntu-noble-wsl-${arch}-wsl.rootfs.tar.gz`).join('\n'))
-      : new Response(archive, { headers: { 'content-length': archive.length } }));
+    const rootfs = path.join(managedDir, 'debian-trixie-slim.rootfs.tar.gz');
+    await writeFile(rootfs, 'Debian rootfs fixture');
     const runtime = new WindowsWslRuntime({
       managedDir,
       isWindowsServer: false,
@@ -489,27 +492,32 @@ test('WindowsWslRuntime imports verified Ubuntu when WSL2 has no distro', async 
         wslList: '  NAME      STATE           VERSION\n'
       })
     });
-    runtime.wslInstallDir = path.join(managedDir, "User's Ubuntu folder");
+    runtime.wslInstallDir = path.join(managedDir, "User's Agent Zero folder");
+    t.mock.method(runtime, 'prepareDebianRootfs', async () => rootfs);
 
     const assessment = await runtime.assess();
     assert.equal(assessment.state, 'not_provisioned');
     assert.equal(assessment.mode, 'wsl_distribution');
     assert.equal(assessment.setupActionLabel, 'Setup Agent Zero');
 
-    const result = await runtime.provision();
+    const progress = [];
+    const result = await runtime.provision({ onProgress: (message) => progress.push(message) });
 
     assert.deepEqual(result, { endpoint: runtime.endpoint() });
     const install = calls.find((call) => call.cmd === 'wsl.exe' && call.args?.[0] === '--import');
-    assert.deepEqual(install?.args.slice(0, 3), ['--import', 'Ubuntu', runtime.wslInstallDir]);
-    assert.equal(path.dirname(install.args[3]), managedDir);
-    assert.match(path.basename(install.args[3]), /^ubuntu-noble-wsl-(amd64|arm64)-wsl\.rootfs\.tar\.gz$/);
-    assert.deepEqual(install.args.slice(-2), ['--version', '2']);
-    assert.deepEqual(await readFile(install.args[3]), archive);
+    assert.deepEqual(install?.args, ['--import', 'AgentZero-WSL', runtime.wslInstallDir, rootfs, '--version', '2']);
+    assert.deepEqual(progress.slice(0, 2), ['Installing Debian', 'Preparing Debian']);
     assert.ok(calls.every((call) => call.cmd !== 'wsl.exe' || call.args[0] !== '--install'));
-    assert.ok(calls.some((call) => call.cmd === 'wsl.exe' && /docker-ce docker-ce-cli containerd\.io/.test(String(call.args?.at(-1)))));
-    assert.ok(calls.some((call) => /apt-get upgrade -y/.test(String(call.args?.at(-1)))));
-    assert.equal(calls.find((call) => /docker-ce docker-ce-cli containerd\.io/.test(String(call.args?.at(-1)))).options.timeoutMs, 40 * 60 * 1000);
-    assert.deepEqual(proxyCalls, [{ distro: 'Ubuntu' }]);
+    const engineInstall = calls.find((call) => /docker-ce docker-ce-cli containerd\.io/.test(String(call.args?.at(-1))));
+    assert.equal(engineInstall.options.timeoutMs, 40 * 60 * 1000);
+    assert.match(engineInstall.args.at(-1), /debian\) docker_distro=debian/);
+    assert.match(engineInstall.args.at(-1), /apt-get upgrade -y --no-install-recommends/);
+    assert.match(engineInstall.args.at(-1), /python3 procps systemd-sysv/);
+    assert.match(engineInstall.args.at(-1), /systemctl enable docker\.service/);
+    const restart = calls.findIndex((call) => call.args?.[0] === '--terminate');
+    assert.deepEqual(calls[restart]?.args, ['--terminate', 'AgentZero-WSL']);
+    assert.ok(restart > calls.indexOf(engineInstall));
+    assert.deepEqual(proxyCalls, [{ distro: 'AgentZero-WSL' }]);
   } finally {
     await rm(managedDir, { recursive: true, force: true });
   }
@@ -536,13 +544,13 @@ test('WindowsWslRuntime resumes to distro setup after WSL feature reboot', async
     assert.equal(assessment.state, 'not_provisioned');
     assert.equal(assessment.mode, 'wsl_distribution');
     assert.equal(assessment.setupActionLabel, 'Setup Agent Zero');
-    assert.match(assessment.manualCommand, /wsl\.exe --install -d Ubuntu --no-launch/i);
+    assert.match(assessment.manualCommand, /wsl\.exe --install -d Debian --no-launch/i);
   } finally {
     await rm(managedDir, { recursive: true, force: true });
   }
 });
 
-test('Ubuntu import preserves existing folders and rejects missing or mismatched checksums', async (t) => {
+test('Debian import preserves existing folders and rejects mismatched checksums', async (t) => {
   const managedDir = await mkdtemp(path.join(os.tmpdir(), 'a0-runtime-'));
   const calls = [];
   try {
@@ -559,20 +567,26 @@ test('Ubuntu import preserves existing folders and rejects missing or mismatched
         wslList: 'Windows Subsystem for Linux has no installed distributions.'
       })
     });
-    runtime.wslInstallDir = path.join(managedDir, 'Ubuntu');
+    runtime.wslInstallDir = path.join(managedDir, 'AgentZero-WSL');
     await mkdirp(runtime.wslInstallDir);
     const preserved = path.join(runtime.wslInstallDir, 'keep.txt');
     await writeFile(preserved, 'user data');
-    t.mock.method(globalThis, 'fetch', () => assert.fail('Existing runtime files must prevent download'));
+    const download = t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (new URL(url).origin === 'https://auth.docker.io') {
+        assert.equal(new URL(url).searchParams.get('scope'), 'repository:library/debian:pull');
+        assert.equal(options.headers.Authorization, undefined);
+        return Response.json({ token: 'public-pull-token' });
+      }
+      assert.match(String(url), /^https:\/\/registry-1\.docker\.io\/v2\/library\/debian\/blobs\/sha256:[a-f0-9]{64}$/);
+      assert.equal(options.headers.Authorization, 'Bearer public-pull-token');
+      return new Response('unverified archive');
+    });
     await assert.rejects(runtime.provision(), { code: 'RUNTIME_PROVISION_FAILED' });
+    assert.equal(download.mock.callCount(), 0);
     assert.equal(await readFile(preserved, 'utf8'), 'user data');
     runtime.wslInstallDir = path.join(managedDir, 'fresh');
-    for (const [checksum, code] of [['', 'DOWNLOAD_FAILED'], ['0'.repeat(64), 'CHECKSUM_MISMATCH']]) {
-      t.mock.method(globalThis, 'fetch', async (url) => String(url).endsWith('SHA256SUMS')
-        ? new Response(['amd64', 'arm64'].map((arch) => `${checksum} *ubuntu-noble-wsl-${arch}-wsl.rootfs.tar.gz`).join('\n'))
-        : new Response('unverified archive'));
-      await assert.rejects(runtime.provision(), { code });
-    }
+    await assert.rejects(runtime.provision(), { code: 'CHECKSUM_MISMATCH' });
+    assert.equal(download.mock.callCount(), 2);
     assert.ok(calls.every((call) => call.cmd !== 'wsl.exe' || call.args[0] !== '--import'));
   } finally {
     await rm(managedDir, { recursive: true, force: true });
@@ -613,9 +627,11 @@ test('WindowsWslRuntime provision installs Docker Engine inside an existing WSL 
     assert.deepEqual(progress, ['Installing Docker Engine', 'Starting WSL Docker Engine', 'Starting local Docker bridge']);
     const dockerInstall = calls.find((call) => call.cmd === 'wsl.exe' && /docker-ce docker-ce-cli containerd\.io/.test(String(call.args?.at(-1))));
     assert.ok(dockerInstall, 'expected Docker Engine install script');
-    assert.match(String(dockerInstall.args.at(-1)), /download\.docker\.com\/linux\/ubuntu/);
+    assert.match(String(dockerInstall.args.at(-1)), /docker_distro=ubuntu; codename="\$\{UBUNTU_CODENAME/);
     assert.match(String(dockerInstall.args.at(-1)), /apt-get install -y ca-certificates curl python3/);
     assert.doesNotMatch(String(dockerInstall.args.at(-1)), /apt-get upgrade/);
+    assert.doesNotMatch(String(dockerInstall.args.at(-1)), /\/etc\/wsl\.conf|systemd-sysv/);
+    assert.ok(calls.every((call) => call.cmd !== 'wsl.exe' || !['--import', '--terminate'].includes(call.args[0])));
     assert.equal(dockerInstall.options.timeoutMs, 20 * 60 * 1000);
     assert.deepEqual(proxyCalls, [{ distro: 'Ubuntu' }]);
   } finally {
@@ -1456,6 +1472,9 @@ function fakeWindowsCommandRunner({
     }
     if (cmd === 'wsl.exe' && args?.[0] === '--import') {
       return { code: wslImportDistroCode, stdout: '', stderr: '' };
+    }
+    if (cmd === 'wsl.exe' && args?.[0] === '--terminate') {
+      return { code: 0, stdout: '', stderr: '' };
     }
     if (cmd === 'wsl.exe' && args?.includes('--exec')) {
       const script = String(args?.[args.length - 1] || '');

@@ -38,16 +38,18 @@ If Docker Desktop is running but the launcher still cannot connect, check that y
 
 ### Windows without Docker Desktop
 
-Local Setup can reuse an ordinary WSL2 distro or prepare Ubuntu with its own Docker Engine. New distro setup downloads Canonical's Ubuntu 24.04 LTS WSL image, verifies its SHA-256 checksum, and imports it through WSL. It does not need Microsoft Store package staging or an interactive Linux-user setup. Existing Docker Desktop installations still use the normal Start Docker Desktop path.
+Local Setup reuses an existing WSL2 runtime when available, including Ubuntu runtimes from earlier Launcher releases. On a fresh setup, Launcher verifies a minimal Debian 13 archive, imports it as `AgentZero-WSL`, and installs Docker Engine. Existing Docker Desktop installations still use the Start Docker Desktop path.
 
-Imported Ubuntu data lives under `%LOCALAPPDATA%\agent-zero\wsl\Ubuntu`, outside Launcher settings and cache. Launcher uninstall preserves that Linux runtime and its container data. An existing import folder is never overwritten; if Setup reports that folder already exists, preserve it before resolving the incomplete setup.
+The Debian runtime and its container data live under `%LOCALAPPDATA%\agent-zero\wsl\AgentZero-WSL`. Earlier Ubuntu imports live under the sibling `Ubuntu` folder. Launcher uninstall preserves these folders. If Setup reports that an import folder already exists, preserve it before resolving the incomplete setup.
 
 Useful Windows checks:
 
 ```powershell
 wsl --list --verbose
-wsl -d Ubuntu -u root --exec docker info
+wsl -d AgentZero-WSL -u root --exec docker info
 ```
+
+Use the name shown in `wsl --list --verbose` for an existing distro.
 
 Docker's private `docker-desktop` and `docker-desktop-data` distros are excluded from independent Engine discovery. The Launcher's WSL Docker bridge listens only at `127.0.0.1:23750` while Launcher is running.
 

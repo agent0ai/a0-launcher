@@ -81,6 +81,7 @@ This scope owns:
 - Windows RunOnce resume commands must work for both packaged apps and local default-app Electron launches. If Electron injects flags before the app path, skip those flags and preserve the first non-option app path.
 - Windows WSL setup may complete an intermediate step such as feature enablement or distro installation. Preserve the follow-up message instead of reporting the runtime as ready prematurely.
 - Windows WSL setup can continue from distro installation into Docker Engine installation when the distro is immediately usable; if Windows requires a restart or first-run distro setup, report that as the next step.
+- Normalize Debian download and import into their own Windows WSL setup steps. Existing runtime startup still reports the Engine and bridge phases.
 - Linux runtime setup may install/start Docker Engine, then report `needs_relogin` when docker group access cannot apply to the current desktop session yet. Do not introduce CPU, memory, or disk sizing controls for native Linux Engine.
 - Progress messages should be user-oriented: `Starting selected version`, not raw Docker implementation chatter.
 - Running an installed Version from Versions should create a new launcher-managed container with a unique Docker name and open host ports, so repeated runs of the same image can coexist.

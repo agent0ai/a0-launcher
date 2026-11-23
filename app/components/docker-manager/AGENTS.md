@@ -43,6 +43,7 @@ This scope owns:
 - Empty, loading, error, success, and disabled states must be explicit enough that the user is never left wondering whether Docker or the launcher is still working.
 - Runtime setup progress belongs primarily in the blocking runtime modal.
 - Runtime setup should stay transparent without becoming a feature showcase. Use the `See more` disclosure for structured setup phases when detailed progress is available.
+- For a fresh Windows WSL import, show Installing Debian and Preparing Debian in the setup checklist.
 - Do not estimate runtime duration from checklist steps. Indeterminate setup shows its current phase without an ETA; bounded multiline setup failures must wrap within the existing modal's constrained body grid without moving its footer offscreen.
 - Runtime setup success should stay in the same modal shell long enough to guide the next step without implying Agent Zero is still missing. If no Agent Zero image is installed, offer a `Download Agent Zero` image action with a selector defaulting to `latest`. If an image is installed and no local Instance exists yet, offer `Run Agent Zero`. If a local Instance already exists, offer `Continue`.
 - Visible setup titles and transient progress states should use `Setup`, not `Set up`, `Set Up`, or `Setting up`; button labels that advance runtime setup should use `Continue`.

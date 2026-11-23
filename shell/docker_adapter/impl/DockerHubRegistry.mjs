@@ -2,6 +2,7 @@ import {
   dockerBasicHeaderFromAuthConfig,
   resolveDockerAuthConfigForRegistry
 } from './DockerAuthConfig.mjs';
+import { downloadVerified } from '../RuntimeProvisioner.mjs';
 
 const DEFAULT_USER_AGENT = 'A0-Launcher';
 const REGISTRY_BASE_URL = 'https://registry-1.docker.io';
@@ -136,9 +137,9 @@ export class DockerHubRegistry {
     return dockerBasicHeaderFromAuthConfig(authConfig);
   }
 
-  async #getToken(imageRepo, forceRefresh = false) {
+  async #getToken(imageRepo, forceRefresh = false, { anonymous = false, signal } = {}) {
     const now = Date.now();
-    const basicAuth = await this.#getAuthHeaderBestEffort();
+    const basicAuth = anonymous ? null : await this.#getAuthHeaderBestEffort();
     const key = `${imageRepo}|${basicAuth ? 'auth' : 'anon'}`;
 
     if (!forceRefresh) {
@@ -156,7 +157,7 @@ export class DockerHubRegistry {
 
     if (basicAuth) headers['Authorization'] = basicAuth;
 
-    const res = await fetch(url, { method: 'GET', headers });
+    const res = await fetch(url, { method: 'GET', headers, signal });
     const rateLimit = extractRateLimit(res.headers);
 
     if (!res.ok) {
@@ -188,6 +189,19 @@ export class DockerHubRegistry {
     const expiresAtMs = expiresIn > 0 ? now + expiresIn * 1000 : now + 60_000;
     this._tokenCache.set(key, { token, expiresAtMs });
     return token;
+  }
+
+  async downloadPublicBlob(imageRepo, sha256, destPath, { signal, onProgress } = {}) {
+    const repo = String(imageRepo || '').trim();
+    if (!repo || !/^[a-f0-9]{64}$/.test(sha256)) {
+      throw makeError('INVALID_INPUT', 'An image repository and SHA-256 digest are required');
+    }
+    const token = await this.#getToken(repo, false, { anonymous: true, signal });
+    await downloadVerified(`${REGISTRY_BASE_URL}/v2/${repo}/blobs/sha256:${sha256}`, destPath, sha256, {
+      signal,
+      onProgress,
+      headers: { Authorization: `Bearer ${token}` }
+    });
   }
 
   /**

@@ -1,3 +1,5 @@
+export const MANAGED_WSL_DISTRO = 'AgentZero-WSL';
+
 export function selectWindowsWslDistro(text, preferred = '', runningOnly = false) {
   const distros = [];
   for (const rawLine of String(text || '').replace(/\0/g, '').split(/\r?\n/)) {
@@ -15,7 +17,8 @@ export function selectWindowsWslDistro(text, preferred = '', runningOnly = false
     distros.push({ name, state, version, default: isDefault });
   }
   if (preferred) return distros.find((distro) => distro.name === preferred) || null;
-  return distros.find((distro) => distro.default)
+  return distros.find((distro) => distro.name === MANAGED_WSL_DISTRO)
+    || distros.find((distro) => distro.default)
     || distros.find((distro) => /^Ubuntu$/i.test(distro.name))
     || distros.find((distro) => /^Ubuntu/i.test(distro.name))
     || distros[0]

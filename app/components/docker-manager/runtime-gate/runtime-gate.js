@@ -19,8 +19,8 @@ const RUNTIME_STEPS = Object.freeze({
     ["windows_approval", "Requesting Windows approval"],
     ["enable_wsl", "Enabling WSL features"],
     ["follow_up", "Waiting for restart or follow-up"],
-    ["install_ubuntu", "Installing Ubuntu"],
-    ["prepare_ubuntu", "Preparing Ubuntu"],
+    ["install_debian", "Installing Debian"],
+    ["prepare_debian", "Preparing Debian"],
     ["install_engine", "Installing Docker Engine in WSL"],
     ["start_wsl_engine", "Starting Docker Engine in WSL"],
     ["start_bridge", "Starting local Docker bridge"],
@@ -82,7 +82,7 @@ function phaseForRuntime(runtime = null) {
   if (isDockerDesktopStopped(runtime)) return "desktop_stopped";
   if (runtime?.state === "needs_relogin" || runtime?.state === "needs_group_membership") return "check_access";
   if (runtime?.state === "manual_install" || runtime?.state === "unsupported") return "check_runtime";
-  if (runtime?.mode === "wsl_distribution") return "install_ubuntu";
+  if (runtime?.mode === "wsl_distribution") return "install_debian";
   if (runtime?.mode === "wsl_bridge_dependency") return "start_bridge";
   if (runtime?.state === "engine_stopped" && runtimeKind(runtime) === "macos_colima") return "start_runtime";
   if (runtime?.state === "engine_stopped") return runtimeKind(runtime) === "windows_wsl" ? "start_wsl_engine" : "start_engine";
@@ -100,8 +100,10 @@ function normalizeSteps(steps = []) {
     }));
 }
 
-function decorateSteps(kind, phase, status = "idle") {
-  const stepSet = RUNTIME_STEPS[kind] || RUNTIME_STEPS.generic;
+function decorateSteps(kind, phase, status, mode) {
+  const existingWsl = mode === "wsl_engine" || mode === "wsl_bridge_dependency";
+  const stepSet = (RUNTIME_STEPS[kind] || RUNTIME_STEPS.generic)
+    .filter(([id]) => !existingWsl || !id.endsWith("_debian"));
   const activeIndex = Math.max(0, stepSet.findIndex(([id]) => id === phase));
   return stepSet.map(([id, label], index) => {
     let stepStatus = "pending";
@@ -361,7 +363,7 @@ function normalizedRuntimeGate(state = {}) {
   const numericProgress = success ? 100 : completedButStillBlocked ? null : percentValue(progress?.progress);
   const indeterminate = !completedButStillBlocked && (progress?.indeterminate === true || (progress?.type === "runtime_setup" && status === "running" && numericProgress === null));
   const steps = completedButStillBlocked ? [] : normalizeSteps(progress?.steps);
-  const renderedSteps = steps.length ? steps : decorateSteps(kind, phase, status);
+  const renderedSteps = steps.length ? steps : decorateSteps(kind, phase, status, runtime?.mode);
   const successMode = setupFlow ? (state.onboarding === "complete" ? "continue" : successModeForState(state)) : "";
   const setupOptions = setupFlow
     ? successMode === "run" ? installedTagOptions(state) : successMode === "install" ? setupTagOptions(state) : []

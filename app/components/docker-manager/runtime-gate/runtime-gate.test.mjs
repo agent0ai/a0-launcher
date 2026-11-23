@@ -351,6 +351,18 @@ test('runtime progress keeps the modal and expanded checklist in place', () => {
   assert.equal(document.querySelector('.dm-runtime-details').open, true);
 });
 
+test('the Windows setup checklist shows Debian import only for fresh setup', () => {
+  const runtime = { platform: 'win32', mode: 'wsl_distribution', state: 'not_provisioned' };
+  const installing = normalizedRuntimeGate({ runtime });
+  assert.equal(installing.phase, 'install_debian');
+  assert.equal(installing.steps.find((step) => step.status === 'current')?.label, 'Installing Debian');
+  assert.ok(installing.steps.some((step) => step.label === 'Preparing Debian'));
+
+  const reusing = normalizedRuntimeGate({ runtime: { ...runtime, mode: 'wsl_engine', state: 'engine_stopped' } });
+  assert.equal(reusing.phase, 'start_wsl_engine');
+  assert.ok(reusing.steps.every((step) => !step.label.includes('Debian')));
+});
+
 test('remote Instance dialog suppresses a runtime-gate refresh', () => {
   const document = installDom();
   const remoteDialog = document.createElement('div');

@@ -30,9 +30,19 @@ test('runtime progress normalizes Windows WSL setup phases', () => {
   assert.equal(approval.phase, 'windows_approval');
   assert.equal(activeStep(approval)?.label, 'Requesting Windows approval');
 
+  const distribution = { mode: 'wsl_distribution' };
+  const installing = runtimeSetupProgressPatch(distribution, 'Installing Debian', 30);
+  const preparing = runtimeSetupProgressPatch(distribution, 'Preparing Debian');
+  assert.equal(installing.phase, 'install_debian');
+  assert.equal(activeStep(installing)?.label, 'Installing Debian');
+  assert.equal(installing.progress, 30);
+  assert.equal(preparing.phase, 'prepare_debian');
+  assert.equal(activeStep(preparing)?.label, 'Preparing Debian');
+
   const bridge = runtimeSetupProgressPatch({ mode: 'wsl_engine' }, 'Starting local Docker bridge');
   assert.equal(bridge.phase, 'start_bridge');
   assert.equal(activeStep(bridge)?.label, 'Starting local Docker bridge');
+  assert.ok(bridge.steps.every((step) => !step.id.endsWith('_debian')));
 });
 
 test('runtime progress normalizes Docker Desktop start phases', () => {

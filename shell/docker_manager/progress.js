@@ -12,8 +12,8 @@ const RUNTIME_STEPS = Object.freeze({
     ['windows_approval', 'Requesting Windows approval'],
     ['enable_wsl', 'Enabling WSL features'],
     ['follow_up', 'Waiting for restart or follow-up'],
-    ['install_ubuntu', 'Installing Ubuntu'],
-    ['prepare_ubuntu', 'Preparing Ubuntu'],
+    ['install_debian', 'Installing Debian'],
+    ['prepare_debian', 'Preparing Debian'],
     ['install_engine', 'Installing Docker Engine in WSL'],
     ['start_wsl_engine', 'Starting Docker Engine in WSL'],
     ['start_bridge', 'Starting local Docker bridge'],
@@ -76,8 +76,8 @@ function phaseForMessage(message, kind) {
     if (/requesting windows approval/.test(text)) return 'windows_approval';
     if (/enabl/.test(text) && /wsl/.test(text)) return 'enable_wsl';
     if (/restart|follow-up|followup/.test(text)) return 'follow_up';
-    if (/installing ubuntu/.test(text)) return 'install_ubuntu';
-    if (/preparing ubuntu/.test(text)) return 'prepare_ubuntu';
+    if (/installing debian/.test(text)) return 'install_debian';
+    if (/preparing debian/.test(text)) return 'prepare_debian';
     if (/installing docker engine/.test(text)) return 'install_engine';
     if (/starting wsl docker engine|starting docker engine in wsl/.test(text)) return 'start_wsl_engine';
     if (/bridge/.test(text)) return 'start_bridge';
@@ -107,8 +107,9 @@ function normalizeStepSet(kind) {
   return RUNTIME_STEPS[kind] || RUNTIME_STEPS.generic;
 }
 
-function decorateSteps(kind, phase, status = 'running') {
-  const stepSet = normalizeStepSet(kind);
+function decorateSteps(kind, phase, status, mode) {
+  const existingWsl = mode === 'wsl_engine' || mode === 'wsl_bridge_dependency';
+  const stepSet = normalizeStepSet(kind).filter(([id]) => !existingWsl || !id.endsWith('_debian'));
   const phaseIndex = phase ? stepSet.findIndex(([id]) => id === phase) : -1;
   const activeIndex = phaseIndex >= 0 ? phaseIndex : 0;
 
@@ -150,7 +151,7 @@ function runtimeSetupProgressPatch(assessment = null, message = '', progress = n
     message: detail,
     progress: numericProgress,
     phase: phase || null,
-    steps: decorateSteps(kind, phase, status),
+    steps: decorateSteps(kind, phase, status, assessment?.mode),
     indeterminate: numericProgress === null && status === 'running'
   };
 

@@ -228,7 +228,8 @@ export async function downloadVerified(url, destPath, sha256 = '', options = {})
     redirect: 'follow',
     headers: {
       'Accept': 'application/octet-stream',
-      'User-Agent': 'A0-Launcher'
+      'User-Agent': 'A0-Launcher',
+      ...options.headers
     }
   });
   if (!response.ok) {

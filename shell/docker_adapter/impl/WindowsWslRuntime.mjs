@@ -8,19 +8,24 @@
  * need administrator rights.
  */
 
-import { RuntimeProvisioner, downloadVerified, fetchText, makeError, run, sha256FromSumText, sleep, tail } from '../RuntimeProvisioner.mjs';
+import { RuntimeProvisioner, makeError, run, sleep, tail } from '../RuntimeProvisioner.mjs';
+import { DockerHubRegistry } from './DockerHubRegistry.mjs';
 import { ensureWindowsWslDockerProxy } from './WindowsWslDockerProxy.mjs';
-import { selectWindowsWslDistro } from './WindowsWslDistros.mjs';
+import { MANAGED_WSL_DISTRO, selectWindowsWslDistro } from './WindowsWslDistros.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 const WSL_GUIDE_URL = 'https://learn.microsoft.com/windows/wsl/install-on-server';
 const WSL_INSTALL_URL = 'https://learn.microsoft.com/windows/wsl/install';
-const DOCKER_ENGINE_UBUNTU_URL = 'https://docs.docker.com/engine/install/ubuntu/';
+const DOCKER_ENGINE_URL = 'https://docs.docker.com/engine/install/';
 const DOCKER_DESKTOP_URL = 'https://www.docker.com/products/docker-desktop/';
 const WSL_DOCKER_HOST = 'tcp://127.0.0.1:23750';
-const DEFAULT_WSL_DISTRO = 'Ubuntu';
+// The single gzip layers from the official Debian trixie-20261104-slim OCI manifests.
+const DEBIAN_ROOTFS = {
+  amd64: '37fb86c2a767b88d500c6872195f88078f64765fe0d2f9cc375cc2efbd4c0a41',
+  arm64: 'acd43e9bebc37bc4ba7a5f47bd7598913337803e53d468f37d940f11f5d5f1ef'
+};
 
 export class WindowsWslRuntime extends RuntimeProvisioner {
   constructor(options = {}) {
@@ -28,7 +33,7 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
     this._runCommand = typeof options.runCommand === 'function' ? options.runCommand : run;
     this._ensureProxy = typeof options.ensureProxy === 'function' ? options.ensureProxy : ensureWindowsWslDockerProxy;
     this._isWindowsServerOverride = typeof options.isWindowsServer === 'boolean' ? options.isWindowsServer : null;
-    this.wslInstallDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'agent-zero', 'wsl', DEFAULT_WSL_DISTRO);
+    this.wslInstallDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'agent-zero', 'wsl', MANAGED_WSL_DISTRO);
   }
 
   async assess() {
@@ -170,7 +175,7 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
         state: 'not_provisioned',
         mode: 'wsl_distribution',
         detail: 'Finish local Agent Zero runtime Setup.',
-        manualCommand: `wsl.exe --install -d ${DEFAULT_WSL_DISTRO} --no-launch`,
+        manualCommand: 'wsl.exe --install -d Debian --no-launch',
         manualUrl: WSL_INSTALL_URL,
         setupActionLabel: 'Setup Agent Zero'
       };
@@ -185,7 +190,7 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
         mode: 'wsl_engine',
         distro: distro.name,
         detail: 'Finish local Agent Zero runtime Setup.',
-        manualUrl: DOCKER_ENGINE_UBUNTU_URL,
+        manualUrl: DOCKER_ENGINE_URL,
         setupActionLabel: 'Setup Agent Zero'
       };
     }
@@ -198,7 +203,7 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
         distro: distro.name,
         detail: 'Finish local Agent Zero runtime Setup.',
         manualCommand: 'sudo apt-get update && sudo apt-get install -y python3',
-        manualUrl: DOCKER_ENGINE_UBUNTU_URL,
+        manualUrl: DOCKER_ENGINE_URL,
         setupActionLabel: 'Setup Agent Zero'
       };
     }
@@ -295,7 +300,7 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
     const script = [
       'set -eu',
       'if docker info >/dev/null 2>&1; then exit 0; fi',
-      'if command -v systemctl >/dev/null 2>&1 && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]; then',
+      'if command -v systemctl >/dev/null 2>&1 && [ "$(cat /proc/1/comm)" = "systemd" ]; then',
       '  systemctl reset-failed docker || true',
       '  systemctl start docker || systemctl restart docker',
       'elif command -v service >/dev/null 2>&1; then',
@@ -303,7 +308,11 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
       'else',
       '  dockerd >/tmp/a0-dockerd.log 2>&1 &',
       'fi',
-      'docker info >/dev/null 2>&1'
+      'for attempt in $(seq 1 30); do',
+      '  if docker info >/dev/null 2>&1; then exit 0; fi',
+      '  sleep 1',
+      'done',
+      'docker info >/dev/null'
     ].join('\n');
     const result = await this.#wslRootSh(distro, script, { timeoutMs: 120000 });
     if (result.code !== 0) {
@@ -338,46 +347,41 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
   }
 
   async #installWslDistribution(options = {}) {
-    options.onProgress?.(`Installing ${DEFAULT_WSL_DISTRO}`);
+    options.onProgress?.('Installing Debian');
     const existing = await fs.stat(this.wslInstallDir).catch((error) => {
       if (error.code === 'ENOENT') return null;
       throw error;
     });
     if (existing) {
-      throw makeError('RUNTIME_PROVISION_FAILED', 'The Ubuntu runtime folder already exists. Preserve or move that folder before retrying.', { path: this.wslInstallDir });
+      throw makeError('RUNTIME_PROVISION_FAILED', 'The Agent Zero WSL runtime folder already exists. Preserve or move that folder before retrying.', { path: this.wslInstallDir });
     }
-    const rootfs = await this.prepareUbuntuRootfs(options);
-    options.onProgress?.(`Preparing ${DEFAULT_WSL_DISTRO}`);
+    const rootfs = await this.prepareDebianRootfs(options);
+    options.onProgress?.('Preparing Debian');
     await fs.mkdir(path.dirname(this.wslInstallDir), { recursive: true });
     const result = await this._runCommand('wsl.exe', [
-      '--import', DEFAULT_WSL_DISTRO, this.wslInstallDir, rootfs, '--version', '2'
+      '--import', MANAGED_WSL_DISTRO, this.wslInstallDir, rootfs, '--version', '2'
     ], { timeoutMs: options.timeoutMs || 20 * 60 * 1000, signal: options.signal });
     if (result.code !== 0) {
-      throw makeError('RUNTIME_PROVISION_FAILED', `Could not install ${DEFAULT_WSL_DISTRO} for WSL.`, {
+      throw makeError('RUNTIME_PROVISION_FAILED', 'Could not import Debian for WSL.', {
         exitCode: result.code,
         stdout: cleanCommandText(result.stdout),
         stderr: cleanCommandText(result.stderr)
       });
     }
-    await this.#installAndStartWslDocker(DEFAULT_WSL_DISTRO, { ...options, freshDistribution: true });
+    await this.#installAndStartWslDocker(MANAGED_WSL_DISTRO, { ...options, freshDistribution: true });
     return { endpoint: this.endpoint() };
   }
 
-  async prepareUbuntuRootfs(options = {}) {
+  async prepareDebianRootfs(options = {}) {
     const arch = process.arch === 'arm64' || /^arm64$/i.test(process.env.PROCESSOR_ARCHITEW6432 || process.env.PROCESSOR_ARCHITECTURE || '') ? 'arm64' : 'amd64';
-    const baseUrl = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/';
-    const filename = `ubuntu-noble-wsl-${arch}-wsl.rootfs.tar.gz`;
-    const sums = await fetchText(`${baseUrl}SHA256SUMS`, { signal: options.signal });
-    const checksum = sha256FromSumText(sums, filename);
-    if (!checksum) throw makeError('DOWNLOAD_FAILED', 'Ubuntu image checksum is unavailable.');
-    const rootfs = path.join(this.managedDir, filename);
+    const rootfs = path.join(this.managedDir, `debian-trixie-slim-${arch}.rootfs.tar.gz`);
     let lastProgress = -1;
-    await downloadVerified(`${baseUrl}${filename}`, rootfs, checksum, {
+    await new DockerHubRegistry().downloadPublicBlob('library/debian', DEBIAN_ROOTFS[arch], rootfs, {
       signal: options.signal,
       onProgress: (_message, progress) => {
         if (progress === lastProgress) return;
         lastProgress = progress;
-        options.onProgress?.(`Installing ${DEFAULT_WSL_DISTRO}`, progress);
+        options.onProgress?.('Installing Debian', progress);
       }
     });
     return rootfs;
@@ -387,39 +391,62 @@ export class WindowsWslRuntime extends RuntimeProvisioner {
     options.onProgress?.('Installing Docker Engine');
     await this.#installDockerEngineInWsl(distro, options);
     options.onProgress?.('Starting WSL Docker Engine');
+    if (options.freshDistribution) {
+      // WSL reads the new systemd setting on the next boot of this distro.
+      const result = await this._runCommand('wsl.exe', ['--terminate', distro], {
+        timeoutMs: 30000,
+        signal: options.signal
+      });
+      if (result.code !== 0) {
+        throw makeError('RUNTIME_START_FAILED', 'Could not restart the Agent Zero WSL runtime.', {
+          distro,
+          exitCode: result.code,
+          stdout: cleanCommandText(result.stdout),
+          stderr: cleanCommandText(result.stderr)
+        });
+      }
+    }
     await this.#configureAndStartWslDocker(distro);
     options.onProgress?.('Starting local Docker bridge');
     await this._ensureProxy({ distro });
   }
 
   async #installDockerEngineInWsl(distro, options = {}) {
+    const managed = options.freshDistribution || (distro === MANAGED_WSL_DISTRO
+      && (await fs.stat(path.join(this.wslInstallDir, 'ext4.vhdx')).catch(() => null))?.isFile());
+    const recommends = managed ? '--no-install-recommends ' : '';
     const script = [
       'set -eu',
       'export DEBIAN_FRONTEND=noninteractive',
+      '. /etc/os-release',
+      'case "${ID:-}" in',
+      '  debian) docker_distro=debian; codename="${VERSION_CODENAME:-}" ;;',
+      '  *) docker_distro=ubuntu; codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" ;;',
+      'esac',
+      'if [ -z "$codename" ]; then echo "Could not determine Linux distribution codename" >&2; exit 1; fi',
       'apt-get update',
-      ...(options.freshDistribution ? ['apt-get upgrade -y'] : []),
-      'apt-get install -y ca-certificates curl python3',
+      ...(managed ? ['apt-get upgrade -y --no-install-recommends'] : []),
+      `apt-get install -y ${recommends}ca-certificates curl python3${managed ? ' procps systemd-sysv' : ''}`,
+      ...(managed ? ["printf '[boot]\\nsystemd=true\\n' >/etc/wsl.conf"] : []),
       'for pkg in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do apt-get remove -y "$pkg" >/dev/null 2>&1 || true; done',
       'install -m 0755 -d /etc/apt/keyrings',
-      'curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc',
+      'curl -fsSL "https://download.docker.com/linux/$docker_distro/gpg" -o /etc/apt/keyrings/docker.asc',
       'chmod a+r /etc/apt/keyrings/docker.asc',
-      '. /etc/os-release',
-      'codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"',
-      'if [ -z "$codename" ]; then echo "Could not determine Ubuntu codename" >&2; exit 1; fi',
       'arch="$(dpkg --print-architecture)"',
       'cat > /etc/apt/sources.list.d/docker.sources <<EOF',
       'Types: deb',
-      'URIs: https://download.docker.com/linux/ubuntu',
+      'URIs: https://download.docker.com/linux/${docker_distro}',
       'Suites: ${codename}',
       'Components: stable',
       'Architectures: ${arch}',
       'Signed-By: /etc/apt/keyrings/docker.asc',
       'EOF',
       'apt-get update',
-      'apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin'
+      `apt-get install -y ${recommends}docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`,
+      ...(managed ? ['systemctl enable docker.service', 'apt-get clean'] : [])
     ].join('\n');
     const result = await this.#wslRootSh(distro, script, {
-      timeoutMs: options.timeoutMs || (options.freshDistribution ? 40 : 20) * 60 * 1000,
+      timeoutMs: options.timeoutMs || (managed ? 40 : 20) * 60 * 1000,
       signal: options.signal
     });
     if (result.code !== 0) {
