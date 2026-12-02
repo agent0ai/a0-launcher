@@ -320,6 +320,16 @@ function cliCredentialsAllowedForTarget(target) {
   return isAllowedLocalInstanceUrl(url.href) || (kind === 'remote' && url.protocol === 'https:');
 }
 
+function instanceTabBackIndex(tab) {
+  const contents = tab?.view?.webContents;
+  if (!contents?.navigationHistory || contents.isDestroyed()) return -1;
+  const history = contents.navigationHistory;
+  const index = history.getActiveIndex() - 1;
+  return index >= 0 && isAllowedInstanceTabNavigationUrl(tab, history.getEntryAtIndex(index)?.url)
+    ? index
+    : -1;
+}
+
 function makeTabsSnapshot(tabs, activeTabId) {
   const source = tabs instanceof Map ? tabs.values() : [];
   return {
@@ -335,6 +345,7 @@ function makeTabsSnapshot(tabs, activeTabId) {
         active: safeTab.id === activeTabId,
         loading: Boolean(safeTab.loading),
         canReload: Boolean(safeTab.canReload),
+        canGoBack: instanceTabBackIndex(safeTab) >= 0,
         color: normalizeInstanceColor(safeTab.color),
         icon: normalizeInstanceIcon(safeTab.icon),
         ...(normalizeInstanceFavicon(safeTab.favicon) ? { favicon: safeTab.favicon } : {}),
@@ -482,6 +493,7 @@ module.exports = {
   credentialSavePromptDecision,
   instanceTabLoginRecoveryTarget,
   cliCredentialsAllowedForTarget,
+  instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
   findInstanceTabByWebContents,

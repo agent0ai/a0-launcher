@@ -429,14 +429,13 @@ test('Host access settings temporarily hide the active Instance view without sel
   assert.doesNotMatch(rendererSource, /dm:open-host-access/);
 });
 
-test('Instance headers own Host access, name collapse, and detached reattach controls', async () => {
+test('Instance headers own Host access and detached reattach controls', async () => {
   const dialogSource = await readFile(new URL('./host-access-dialog.js', import.meta.url), 'utf8');
   const tabsSource = await readFile(new URL('./instance-tabs/instance-tabs.js', import.meta.url), 'utf8');
   const detachedHtml = await readFile(new URL('./instance-tabs/detached.html', import.meta.url), 'utf8');
 
   assert.match(tabsSource, /dm-instance-tab-host/);
   assert.match(tabsSource, /hostState === "connected"/);
-  assert.match(tabsSource, /Hide tab names/);
   assert.doesNotMatch(tabsSource, /dm-host-status-dot/);
   assert.match(dialogSource, /data-disconnect>Disconnect/);
   assert.match(dialogSource, /data-reconnect>Reconnect/);

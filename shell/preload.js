@@ -436,6 +436,7 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
   }),
   closeInstanceTab: (id) => ipcRenderer.invoke('docker-manager:closeInstanceTab', { id }),
   reloadInstanceTab: (id) => ipcRenderer.invoke('docker-manager:reloadInstanceTab', { id }),
+  navigateInstanceTab: (id, action) => ipcRenderer.invoke('docker-manager:navigateInstanceTab', { id, action }),
   detachInstanceTab: (id) => ipcRenderer.invoke('docker-manager:detachInstanceTab', { id }),
   reattachInstanceTab: (id) => ipcRenderer.invoke('docker-manager:reattachInstanceTab', { id }),
   setDetachedInstanceContentVisible: (id, visible) =>

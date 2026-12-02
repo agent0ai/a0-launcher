@@ -28,6 +28,7 @@ const {
   credentialSavePromptDecision,
   instanceTabLoginRecoveryTarget,
   cliCredentialsAllowedForTarget,
+  instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
   findInstanceTabByWebContents,
@@ -2612,11 +2613,11 @@ async function resolveInstanceUiTarget(body) {
 
   const containerId = typeof request.containerId === 'string' ? request.containerId.trim() : '';
   if (containerId) {
-    const url = instanceUiSectionUrl(await dockerManager.getContainerUiUrl(containerId, {
+    const entryUrl = normalizeHttpUrl(await dockerManager.getContainerUiUrl(containerId, {
       timeoutMs: OPEN_UI_READY_TIMEOUT_MS,
       intervalMs: OPEN_UI_READY_INTERVAL_MS
-    }), section);
-    if (!url || !isAllowedLocalInstanceUrl(url)) {
+    }));
+    if (!isAllowedLocalInstanceUrl(entryUrl)) {
       throw createTabTargetError('UI_UNAVAILABLE', 'Agent Zero is still starting. Try Open UI again in a moment.');
     }
     const target = {
@@ -2627,18 +2628,19 @@ async function resolveInstanceUiTarget(body) {
       title: sanitizeInstanceTabTitle(request.title, 'Agent Zero'),
       color: normalizeInstanceColor(request.color),
       icon: normalizeInstanceIcon(request.icon),
-      url
+      entryUrl,
+      url: instanceUiSectionUrl(entryUrl, section)
     };
     target.key = makeTabKey(target);
     return target;
   }
 
   const state = await dockerManager.refreshDockerManager({ forceRefresh: false });
-  const url = instanceUiSectionUrl(state?.uiUrl, section);
-  if (!url) {
+  const entryUrl = normalizeHttpUrl(state?.uiUrl);
+  if (!entryUrl) {
     throw createTabTargetError('UI_UNAVAILABLE', 'Agent Zero UI is not available. Start a version first.');
   }
-  if (!isAllowedLocalInstanceUrl(url)) {
+  if (!isAllowedLocalInstanceUrl(entryUrl)) {
     throw createTabTargetError('UI_UNAVAILABLE', 'Agent Zero UI URL is not available.');
   }
 
@@ -2648,7 +2650,8 @@ async function resolveInstanceUiTarget(body) {
     containerId: '',
     section,
     title: sanitizeInstanceTabTitle(request.title, 'Agent Zero'),
-    url
+    entryUrl,
+    url: instanceUiSectionUrl(entryUrl, section)
   };
   target.key = makeTabKey(target);
   return target;
@@ -2741,7 +2744,7 @@ function attachInstanceTabEvents(tab) {
       void (async () => {
         try {
           const login = await loginInstanceWebUiSession(recoveryTarget, wc);
-          if (!login.succeeded || !instanceTabs.has(tab.id) || wc.isDestroyed?.()) return;
+          if (!login.succeeded || !instanceTabs.has(tab.id) || wc.isDestroyed?.() || tab.url !== normalized) return;
           tab.url = recoveryTarget.url;
           tab.loading = true;
           update();
@@ -2799,8 +2802,8 @@ function attachInstanceTabEvents(tab) {
   wc.on('did-navigate', (_event, url) => {
     handleNavigation(url);
   });
-  wc.on('did-navigate-in-page', (_event, url) => {
-    handleNavigation(url);
+  wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+    if (isMainFrame) handleNavigation(url);
   });
   wc.once('destroyed', () => {
     const detachedWindow = tab.detachedWindow;
@@ -2837,6 +2840,7 @@ async function openInstanceTab(target) {
     throw createTabTargetError('UI_UNAVAILABLE', 'Launcher window is not available.');
   }
 
+  const entryUrl = target.entryUrl || target.url;
   let existing = findInstanceTabByKey(target.key);
   if (existing?.detached) {
     const detachedWindow = existing.detachedWindow;
@@ -2844,6 +2848,7 @@ async function openInstanceTab(target) {
       existing.title = target.title || existing.title;
       existing.color = normalizeInstanceColor(target.color);
       existing.icon = normalizeInstanceIcon(target.icon);
+      existing.entryUrl = entryUrl;
       existing.gatewayHost = gatewayHostUrl(target.url) || existing.gatewayHost || '';
       detachedWindow.setTitle(existing.title);
       detachedWindow.show();
@@ -2862,6 +2867,7 @@ async function openInstanceTab(target) {
     existing.instanceId = target.instanceId || existing.instanceId || '';
     existing.color = normalizeInstanceColor(target.color);
     existing.icon = normalizeInstanceIcon(target.icon);
+    existing.entryUrl = entryUrl;
     existing.gatewayHost = gatewayHostUrl(target.url) || existing.gatewayHost || '';
     const nextUrl = normalizeHttpUrl(target.url);
     const didLogin = await loginInstanceWebUiSession(target, existing.view?.webContents);
@@ -2898,6 +2904,7 @@ async function openInstanceTab(target) {
     title: target.title,
     titleLocked: Boolean(target.title),
     url: target.url,
+    entryUrl,
     containerId: target.containerId || '',
     instanceId: target.instanceId || '',
     color: normalizeInstanceColor(target.color),
@@ -5684,6 +5691,33 @@ ipcMain.handle('docker-manager:reloadInstanceTab', async (_event, body) => {
   try {
     if (!isPlainObject(body)) return dockerManager.toErrorResponse({ code: 'INVALID_INPUT', message: 'Invalid request' });
     return reloadInstanceTab(getInstanceTabIdFromRequest(body));
+  } catch (error) {
+    return dockerManager.toErrorResponse(error);
+  }
+});
+
+ipcMain.handle('docker-manager:navigateInstanceTab', async (event, body) => {
+  try {
+    if (!isPlainObject(body) || !['back', 'start'].includes(body.action)) {
+      throw createTabTargetError('INVALID_INPUT', 'Invalid Instance navigation request.');
+    }
+    const tab = instanceTabs.get(getInstanceTabIdFromRequest(body));
+    const owner = tab?.detached ? tab.detachedWindow : mainWindow;
+    const contents = tab?.view?.webContents;
+    if (!owner || owner.webContents !== event.sender || !contents || contents.isDestroyed()) {
+      throw createTabTargetError('INSTANCE_NOT_FOUND', 'Instance tab not found.');
+    }
+    if (body.action === 'back') {
+      const index = instanceTabBackIndex(tab);
+      if (index < 0) return { navigated: false };
+      contents.navigationHistory.goToIndex(index);
+    } else {
+      if (!isNavigationAllowedForTab(tab, tab.entryUrl)) return { navigated: false };
+      // Remember the requested destination if the server redirects to sign-in.
+      tab.url = tab.entryUrl;
+      await contents.loadURL(tab.entryUrl);
+    }
+    return { navigated: true };
   } catch (error) {
     return dockerManager.toErrorResponse(error);
   }

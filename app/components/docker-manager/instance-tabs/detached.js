@@ -4,7 +4,9 @@ import { openInstanceAppearanceDialog } from "../instance-appearance-dialog.js";
 
 const api = window.dockerManagerAPI;
 const tabId = new URLSearchParams(window.location.search).get("tabId") || "";
-let namesCollapsed = false;
+const back = document.getElementById("detachedBack");
+const start = document.getElementById("detachedStart");
+back.hidden = start.hidden = typeof api?.navigateInstanceTab !== "function";
 let tab = null;
 
 function isError(value) {
@@ -26,6 +28,8 @@ function render(snapshot) {
   const icon = document.getElementById("detachedInstanceIcon");
   const host = document.getElementById("detachedHostAccess");
   if (name) name.textContent = title;
+  back.disabled = !tab.canGoBack;
+  start.disabled = !tab.canReload;
   document.getElementById("detachedInstanceLoading")?.classList.toggle("hidden", !tab.loading || tab.canReload);
   if (icon) {
     icon.title = `Change ${title} Colour/Icon`;
@@ -92,15 +96,8 @@ document.getElementById("detachedInstanceIcon")?.addEventListener("click", () =>
   });
 });
 
-document.getElementById("detachedCollapse")?.addEventListener("click", (event) => {
-  namesCollapsed = !namesCollapsed;
-  document.querySelector(".dm-detached-instance-tabs")?.classList.toggle("names-collapsed", namesCollapsed);
-  const button = event.currentTarget;
-  button.title = namesCollapsed ? "Show tab name" : "Hide tab name";
-  button.setAttribute("aria-label", button.title);
-  button.querySelector(".material-symbols-outlined").textContent = namesCollapsed ? "label" : "label_off";
-});
-
+back.addEventListener("click", () => api?.navigateInstanceTab?.(tabId, "back"));
+start.addEventListener("click", () => api?.navigateInstanceTab?.(tabId, "start"));
 document.getElementById("detachedReload")?.addEventListener("click", () => api?.reloadInstanceTab?.(tabId));
 document.getElementById("detachedReattach")?.addEventListener("click", () => api?.reattachInstanceTab?.(tabId));
 

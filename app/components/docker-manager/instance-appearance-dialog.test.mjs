@@ -33,14 +33,11 @@ test('Instance appearance defaults to Favicon alongside 14 bounded custom icons'
   assert.equal(instanceIconName('not-an-icon'), 'language');
 });
 
-test('attached and detached tabs share Colour/Icon selection and label collapse', async () => {
-  const [tabs, detached, css] = await Promise.all([
+test('attached and detached tabs share Colour/Icon selection', async () => {
+  const [tabs, detached] = await Promise.all([
     readFile(new URL('./instance-tabs/instance-tabs.js', import.meta.url), 'utf8'),
-    readFile(new URL('./instance-tabs/detached.js', import.meta.url), 'utf8'),
-    readFile(new URL('../../docker_manager.css', import.meta.url), 'utf8')
+    readFile(new URL('./instance-tabs/detached.js', import.meta.url), 'utf8')
   ]);
   assert.match(tabs, /openInstanceAppearanceDialog/);
   assert.match(detached, /openInstanceAppearanceDialog/);
-  assert.match(tabs, /label_off/);
-  assert.match(css, /names-collapsed \.dm-instance-home-tab \.dm-instance-tab-title/);
 });

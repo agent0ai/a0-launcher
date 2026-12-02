@@ -3357,24 +3357,6 @@ body.dm-instance-home-active .dm-page {
   color: #5fcf8c;
 }
 
-.dm-instance-tabs.names-collapsed .dm-instance-tab:not(.dm-instance-home-tab) {
-  min-width: auto;
-  max-width: none;
-}
-
-.dm-instance-tabs.names-collapsed .dm-instance-tab:not(.dm-instance-home-tab) .dm-instance-tab-select,
-.dm-instance-tabs.names-collapsed .dm-instance-tab:not(.dm-instance-home-tab) .dm-instance-tab-close {
-  display: none;
-}
-
-.dm-instance-tabs.names-collapsed .dm-instance-home-tab {
-  min-width: auto;
-}
-
-.dm-instance-tabs.names-collapsed .dm-instance-home-tab .dm-instance-tab-title {
-  display: none;
-}
-
 .dm-host-status-dot {
   width: 0.52rem;
   height: 0.52rem;
@@ -3419,6 +3401,10 @@ body.dm-instance-home-active .dm-page {
   right: 0;
   background: var(--color-background);
   padding-left: 0.35rem;
+}
+
+.dm-instance-tab-window-action {
+  margin-inline-start: 0.25rem;
 }
 
 .dm-detached-instance-tabs .dm-instance-tab-strip {
