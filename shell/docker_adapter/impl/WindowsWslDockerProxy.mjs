@@ -76,6 +76,16 @@ done
 
 const WSL_KEEPALIVE_CLEANUP_SCRIPT = `pkill -TERM -f '${WSL_KEEPALIVE_PKILL_PATTERN}' >/dev/null 2>&1 || true`;
 
+const WSL_ENGINE_PROBE = String.raw`
+command -v dockerd >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 1
+remaining=$2
+until test -S "$1"; do
+  [ "$remaining" -gt 0 ] || exit 1
+  sleep 1
+  remaining=$((remaining - 1))
+done
+`;
+
 export function isWindowsWslProxyEndpoint(hostInfo) {
   return (
     process.platform === 'win32' &&
@@ -120,13 +130,14 @@ export async function ensureWindowsWslDockerProxy(options = {}) {
 async function startProxy({ host, port, distro, socketPath, spawnCommand, runCommand, runningOnly }) {
   const requestedDistro = (distro || process.env.A0_WSL_DOCKER_DISTRO || '').trim();
   const list = await runCommand('wsl.exe', ['-l', '-v'], { timeoutMs: 15000 }).catch(() => ({ code: 1 }));
-  const selectedDistro = list.code === 0 ? selectWindowsWslDistro(list.stdout, requestedDistro, runningOnly)?.name : '';
-  if (!selectedDistro) return { started: false, reason: 'no_wsl_engine' };
+  const selected = list.code === 0 ? selectWindowsWslDistro(list.stdout, requestedDistro, runningOnly) : null;
+  if (!selected) return { started: false, reason: 'no_wsl_engine' };
+  const selectedDistro = selected.name;
+  const coldStart = !/^running$/i.test(selected.state);
   const ready = await runCommand('wsl.exe', [
     '-d', selectedDistro, '-u', 'root', '--exec', 'sh', '-lc',
-    'command -v dockerd >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && test -S "$1"',
-    'a0-launcher-wsl-probe', socketPath
-  ], { timeoutMs: 15000 }).catch(() => ({ code: 1 }));
+    WSL_ENGINE_PROBE, 'a0-launcher-wsl-probe', socketPath, coldStart ? '15' : '0'
+  ], { timeoutMs: coldStart ? 60000 : 15000 }).catch(() => ({ code: 1 }));
   if (ready.code !== 0) return { started: false, reason: 'no_wsl_engine' };
   const keepAlive = ensureWindowsWslKeepAlive({ distro: selectedDistro, spawnCommand });
   const server = net.createServer({ allowHalfOpen: true }, (client) => {

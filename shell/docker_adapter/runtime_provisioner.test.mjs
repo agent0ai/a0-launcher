@@ -300,6 +300,27 @@ test('WSL bridge requires an ordinary installed Engine before creating helpers',
   assert.deepEqual(ensureWindowsWslKeepAlive({ distro: 'docker-desktop' }), { started: false, reason: 'invalid_distro' });
 });
 
+test('WSL bridge allows cold boot time before checking Docker readiness', { skip: process.platform !== 'win32' }, async () => {
+  for (const { state, runningOnly, expectedProbe } of [
+    { state: 'Stopped', runningOnly: false, expectedProbe: { timeoutMs: 60000, socketWait: '15' } },
+    { state: 'Running', runningOnly: false, expectedProbe: { timeoutMs: 15000, socketWait: '0' } },
+    { state: 'Stopped', runningOnly: true, expectedProbe: null }
+  ]) {
+    let probe = null;
+    const result = await ensureWindowsWslDockerProxy({
+      runningOnly,
+      runCommand: async (_cmd, args, { timeoutMs }) => {
+        if (args[0] === '-l') return { code: 0, stdout: `NAME STATE VERSION\n* Ubuntu ${state} 2\n` };
+        probe = { timeoutMs, socketWait: args.at(-1) };
+        return { code: 1 };
+      },
+      spawnCommand: () => assert.fail('No helper should start unless Docker is ready')
+    });
+    assert.deepEqual(probe, expectedProbe);
+    assert.equal(result.started, false);
+  }
+});
+
 test('WindowsWslRuntime reports Desktop launch failures without waiting for its pipe', async () => {
   for (const desktopPath of ["C:\\Users\\O'Brien\\Docker Desktop.exe", '']) {
     const progress = [];
