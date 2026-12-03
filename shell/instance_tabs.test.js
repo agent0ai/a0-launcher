@@ -23,6 +23,7 @@ const {
   credentialSavePromptDecision,
   instanceTabLoginRecoveryTarget,
   cliCredentialsAllowedForTarget,
+  instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
   findInstanceTabByWebContents,
@@ -340,6 +341,7 @@ test('makeTabsSnapshot exposes only sanitized tab fields', () => {
     icon: 'terminal',
     loading: false,
     canReload: true,
+    entryUrl: 'http://127.0.0.1:32080/start',
     view: { secret: true }
   });
 
@@ -354,6 +356,7 @@ test('makeTabsSnapshot exposes only sanitized tab fields', () => {
       active: true,
       loading: false,
       canReload: true,
+      canGoBack: false,
       color: 'rose',
       icon: 'terminal',
       hostAccess: { state: 'disconnected', connected: false }
@@ -385,6 +388,7 @@ test('makeTabsSnapshot supports launcher home with no active instance tab', () =
       active: false,
       loading: false,
       canReload: true,
+      canGoBack: false,
       color: '',
       icon: '',
       hostAccess: { state: 'disconnected', connected: false }
@@ -417,6 +421,7 @@ test('makeTabsSnapshot keeps a detached Host access lease available to Instance 
       active: false,
       loading: false,
       canReload: false,
+      canGoBack: false,
       color: '',
       icon: '',
       detached: true,
@@ -424,6 +429,61 @@ test('makeTabsSnapshot keeps a detached Host access lease available to Instance 
     }],
     activeTabId: ''
   });
+});
+
+test('Instance navigation recovers from a bad page through the owning Launcher surface', async () => {
+  const entryUrl = 'https://agent-zero.example.test/proxy/a0/?workspace=team';
+  const badUrl = new URL('missing', entryUrl).href;
+  const history = [entryUrl, badUrl];
+  let activeIndex = 1;
+  const loaded = [];
+  const contents = {
+    isDestroyed: () => false,
+    navigationHistory: {
+      getActiveIndex: () => activeIndex,
+      getEntryAtIndex: index => ({ url: history[index] }),
+      goToIndex: index => { activeIndex = index; }
+    },
+    loadURL: async url => { loaded.push(url); }
+  };
+  const tab = { id: 'tab', kind: 'remote', entryUrl, url: badUrl, view: { webContents: contents } };
+  const tabs = new Map([[tab.id, tab]]);
+  const main = {};
+  const detached = {};
+  let navigate;
+  const context = vm.createContext({
+    ipcMain: { handle: (_channel, handler) => { navigate = handler; } },
+    dockerManager: { toErrorResponse: error => ({ code: error.code }) },
+    createTabTargetError: code => ({ code }),
+    isPlainObject: value => !!value && typeof value === 'object',
+    getInstanceTabIdFromRequest: body => body.id,
+    instanceTabs: tabs,
+    mainWindow: { webContents: main },
+    isNavigationAllowedForTab: isAllowedInstanceTabNavigationUrl,
+    instanceTabBackIndex
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf("ipcMain.handle('docker-manager:navigateInstanceTab'"),
+    source.indexOf("ipcMain.handle('docker-manager:detachInstanceTab'")), context);
+  const click = (sender, action, extra = {}) => navigate({ sender }, { id: tab.id, action, ...extra });
+
+  assert.equal(makeTabsSnapshot(tabs, tab.id).tabs[0].canGoBack, true);
+  assert.equal((await click(main, 'back')).navigated, true);
+  assert.equal(activeIndex, 0);
+  assert.equal(makeTabsSnapshot(tabs, tab.id).tabs[0].canGoBack, false);
+
+  activeIndex = 1;
+  history[0] = 'https://other.example.test/';
+  assert.equal((await click(main, 'back')).navigated, false);
+  assert.equal(activeIndex, 1);
+  assert.equal((await click(main, 'unknown')).code, 'INVALID_INPUT');
+  assert.equal((await click(contents, 'start')).code, 'INSTANCE_NOT_FOUND');
+
+  tab.detached = true;
+  tab.detachedWindow = { webContents: detached };
+  assert.equal((await click(main, 'start')).code, 'INSTANCE_NOT_FOUND');
+  assert.equal((await click(detached, 'start', { url: history[0] })).navigated, true);
+  assert.deepEqual(loaded, [entryUrl]);
 });
 
 test('reorderAttachedInstanceTabs applies exact attached order without moving detached slots', () => {

@@ -746,6 +746,10 @@ async function reloadInstanceTab(id) {
   await window.dockerManagerAPI?.reloadInstanceTab?.(id);
 }
 
+async function navigateInstanceTab(id, action) {
+  await window.dockerManagerAPI?.navigateInstanceTab?.(id, action);
+}
+
 async function detachInstanceTab(id) {
   return await window.dockerManagerAPI?.detachInstanceTab?.(id);
 }
@@ -2123,6 +2127,7 @@ window.dockerManagerActions = {
   reorderInstanceTabs,
   closeInstanceTab,
   reloadInstanceTab,
+  ...(typeof window.dockerManagerAPI?.navigateInstanceTab === "function" ? { navigateInstanceTab } : {}),
   detachInstanceTab,
   hideInstanceTabView,
   syncInstanceTabBounds,

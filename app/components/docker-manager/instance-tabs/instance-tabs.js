@@ -3,7 +3,6 @@ import { openHostAccessDialog } from "../host-access-dialog.js";
 import { openInstanceAppearanceDialog } from "../instance-appearance-dialog.js";
 import { byId } from "../component-utils.js";
 
-let namesCollapsed = false;
 let tabDrag = null;
 let ignoreTabClickId = "";
 
@@ -178,7 +177,6 @@ function render(state = window.__dmLastState || { instanceTabs: { tabs: [], acti
     // shell behind it stays scrollable and clickable.
     if (section) section.classList.remove("has-tabs");
     if (section) section.classList.remove("home-active");
-    if (section) section.classList.remove("names-collapsed");
     document.body.classList.remove("dm-instance-home-active");
     viewport.classList.remove("has-tab");
     if (empty) empty.classList.remove("hidden");
@@ -189,7 +187,6 @@ function render(state = window.__dmLastState || { instanceTabs: { tabs: [], acti
 
   if (section) section.classList.add("has-tabs");
   if (section) section.classList.toggle("home-active", homeActive);
-  if (section) section.classList.toggle("names-collapsed", namesCollapsed);
   document.body.classList.toggle("dm-instance-home-active", homeActive);
   viewport.classList.toggle("has-tab", !homeActive);
   if (empty) empty.classList.add("hidden");
@@ -293,38 +290,32 @@ function render(state = window.__dmLastState || { instanceTabs: { tabs: [], acti
   const controls = document.createElement("div");
   controls.className = "dm-instance-tab-controls";
 
-  const reload = document.createElement("button");
-  reload.type = "button";
-  reload.className = "button icon-button dm-icon-button";
-  reload.title = "Reload";
-  reload.setAttribute("aria-label", "Reload active instance UI");
-  reload.disabled = !selected;
-  reload.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">refresh</span>';
-  reload.addEventListener("click", () => window.dockerManagerActions?.reloadInstanceTab?.(selected?.id || ""));
+  const addControl = (icon, label, enabled, onClick) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button icon-button dm-icon-button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.disabled = !enabled;
+    button.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${icon}</span>`;
+    button.addEventListener("click", onClick);
+    controls.appendChild(button);
+    return button;
+  };
 
-  const collapse = document.createElement("button");
-  collapse.type = "button";
-  collapse.className = "button icon-button dm-icon-button";
-  collapse.title = namesCollapsed ? "Show tab names" : "Hide tab names";
-  collapse.setAttribute("aria-label", collapse.title);
-  collapse.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${namesCollapsed ? "label" : "label_off"}</span>`;
-  collapse.addEventListener("click", () => {
-    namesCollapsed = !namesCollapsed;
-    render(window.__dmLastState || state);
-  });
-
-  const detach = document.createElement("button");
-  detach.type = "button";
-  detach.className = "button icon-button dm-icon-button";
-  detach.title = "Detach";
-  detach.setAttribute("aria-label", "Detach active instance UI");
-  detach.disabled = !selected;
-  detach.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>';
-  detach.addEventListener("click", () => window.dockerManagerActions?.detachInstanceTab?.(selected?.id || ""));
-
-  controls.appendChild(collapse);
-  controls.appendChild(reload);
-  controls.appendChild(detach);
+  const actions = window.dockerManagerActions;
+  if (actions?.navigateInstanceTab) {
+    addControl("arrow_back", "Go back in Instance", selected?.canGoBack,
+      () => actions.navigateInstanceTab(selected.id, "back"));
+  }
+  addControl("refresh", "Reload Instance UI", selected, () => actions?.reloadInstanceTab?.(selected.id));
+  if (actions?.navigateInstanceTab) {
+    addControl("home", "Return to Instance start page", selected?.canReload,
+      () => actions.navigateInstanceTab(selected.id, "start"));
+  }
+  const detach = addControl("open_in_new", "Detach to a separate window", selected,
+    () => actions?.detachInstanceTab?.(selected.id));
+  detach.classList.add("dm-instance-tab-window-action");
   strip.appendChild(controls);
   if (!homeActive) window.dockerManagerActions?.syncInstanceTabBounds?.();
 }
