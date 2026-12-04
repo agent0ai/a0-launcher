@@ -5897,6 +5897,7 @@ app.on('web-contents-created', (_event, webContents) => {
 
 // App lifecycle
 app.whenReady().then(async () => {
+  void dockerManager.prepareStartupRuntime().catch(() => {});
   trustInstanceCertificates(electronSession.defaultSession);
   // Awaited: a restored Instance tab may start loading right after this.
   await loadCertificateTrust();

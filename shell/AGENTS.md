@@ -77,6 +77,7 @@ This scope owns:
 - `dockerManagerAPI` owns all Docker Manager calls.
 - Runtime setup IPC is a named Docker Manager intent. The renderer may request setup/start, but assessment and privileged mechanics stay in `shell/docker_manager` and `shell/docker_adapter`.
 - Runtime preferences are soft. Endpoint detection must fall back when the preferred endpoint is unavailable without deleting the preference; a runtime explicitly started by the user becomes the new preferred endpoint.
+- On Windows, begin discovery of a saved WSL runtime as soon as Electron is ready so it can boot while the shell and renderer load. Leave normal startup free to proceed while discovery runs.
 - Runtime discovery may expose multiple endpoint aliases for fallback, but renderer onboarding choices must be based on distinct verified Docker daemon identities rather than endpoint count.
 - Shell state sanitization may expose only the bounded runtime-candidate fields needed by the picker, including the narrowly validated installed-and-stopped Docker Desktop start state.
 - Docker Hub sign-in recovery is a named shell-owned intent. The renderer may request it, but `shell/main.js` must launch a visible wrapper around the real `docker login` flow instead of exposing generic command execution.

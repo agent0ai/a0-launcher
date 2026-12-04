@@ -15,6 +15,7 @@ test('startup keeps splash timing bounded and remote freshness off the critical 
   assert.ok(entryMs + exitMs <= 750);
 
   const lifecycle = mainSource.slice(mainSource.indexOf('app.whenReady()'), mainSource.indexOf("app.on('window-all-closed'"));
+  assert.match(lifecycle, /app\.whenReady\(\)\.then\(async \(\) => \{\s+void dockerManager\.prepareStartupRuntime\(\)/);
   assert.doesNotMatch(lifecycle, /setTimeout|delayMs/);
   assert.match(lifecycle, /await createWindow\(\)/);
   assert.match(rendererSource, /await refresh\(\{ forceRefresh: false \}\)/);

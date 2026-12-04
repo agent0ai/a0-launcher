@@ -25,6 +25,26 @@ after(() => {
   else delete require.cache[electronPath];
 });
 
+test('startup warms only a saved Windows WSL runtime', async (t) => {
+  let runtimePreference = null;
+  t.mock.method(stateStore, 'readRuntimeEndpointPreference', async () => runtimePreference);
+  const getDocker = t.mock.method(adapter, 'getDocker', async () => ({}));
+  delete require.cache[managerPath];
+  const manager = require('./index');
+
+  await manager.prepareStartupRuntime();
+  runtimePreference = { provider: 'docker_desktop', dockerHost: 'npipe:////./pipe/docker_engine' };
+  await manager.prepareStartupRuntime();
+  assert.equal(getDocker.mock.callCount(), 0);
+
+  runtimePreference = { provider: 'wsl_engine', dockerHost: 'tcp://127.0.0.1:23750' };
+  await manager.prepareStartupRuntime();
+  assert.equal(getDocker.mock.callCount(), process.platform === 'win32' ? 1 : 0);
+  if (process.platform === 'win32') {
+    assert.deepEqual(getDocker.mock.calls[0].arguments, [{ imageRepo: manager.getBackendImageRepo(), runtimePreference }]);
+  }
+});
+
 test('release catalog works without Docker and preserves cached/offline and reachable-runtime behavior', async (t) => {
   const { RuntimeProvisioner } = await import('../docker_adapter/RuntimeProvisioner.mjs');
   t.mock.method(RuntimeProvisioner, 'forPlatform', async () => ({

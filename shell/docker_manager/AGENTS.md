@@ -55,6 +55,7 @@ This scope owns:
 - Windows WSL Engine bind mounts should keep the Windows host path in launcher labels and state, but send Docker a WSL-visible `/mnt/<drive>/...` source path for the actual container mount.
 - Instance defaults are stored as Main, Utility, and Embedding provider/model preferences with optional local API keys for new Instances.
 - Runtime endpoint selection is stored as a launcher-local Docker endpoint preference. It may be set from the setup modal when multiple usable endpoints are detected, and all Docker Manager operations should continue through the selected endpoint while it remains reachable.
+- Early startup discovery applies to a saved Windows WSL runtime and shares the normal Docker adapter initialization with the first inventory request.
 - If that preference is unavailable, use another reachable endpoint without overwriting it. Explicitly selecting, starting, or provisioning an endpoint replaces the preference after the endpoint is confirmed reachable.
 - When another daemon is reachable, an installed stopped Docker Desktop may be exposed as a startable runtime candidate. Selecting it should reuse the runtime setup operation, verify its exact endpoint, and only then replace the preference; startup failure must leave the fallback and prior preference intact.
 - Retention policy is stored as a retained-instance count.

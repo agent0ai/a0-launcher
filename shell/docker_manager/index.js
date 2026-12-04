@@ -329,6 +329,13 @@ async function getManagedDocker(imageRepo, options = {}) {
   });
 }
 
+async function prepareStartupRuntime() {
+  if (process.platform !== 'win32') return;
+  const runtimePreference = await getRuntimeEndpointPreference();
+  if (runtimePreference?.provider !== 'wsl_engine') return;
+  await getDocker({ imageRepo: getBackendImageRepo(), runtimePreference });
+}
+
 function isSafeTag(tag) {
   const t = (tag || '').trim();
   if (!t) return false;
@@ -6394,6 +6401,7 @@ module.exports = {
   assertTagAllowedForActivate,
 
   // State + events
+  prepareStartupRuntime,
   getDockerManagerState,
   refreshDockerManager,
   getCurrentOperation,
