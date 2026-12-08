@@ -81,7 +81,7 @@ This scope owns:
 - Container archive import/export primitives may expose raw streams to the product layer for bounded workflows such as Backup and Restore, but product scope, path filtering, metadata, and user-facing semantics must remain in `shell/docker_manager`.
 - Docker image removal should default to non-forced deletion so callers preserve Docker's native protection for images still referenced by containers. Forced removal must be an explicit option.
 - Local image inventory may be repository-scoped or runtime-wide. Runtime-wide discovery must preserve every tagged image's full repository and tag.
-- Container inventory should include backend, launcher-managed, and Compose-created Agent Zero containers identified by their inspected `/exe/initialize.sh` entrypoint; never infer Agent Zero from a container name.
+- Container inventory also includes unlabelled Agent Zero instances created by image ID or under a custom tag. Use the command summary to select candidates for inspection. Confirm the legacy `/exe/initialize.sh` entrypoint or the `/exe/tuxee-entrypoint.sh` wrapper running directly or under Tini with `--config /etc/tuxee/a0.json`. Container names and published ports do not establish identity.
 - Container commit support is a low-level snapshot primitive for product-layer clone workflows. Keep clone naming, labels, and port-policy decisions in `shell/docker_manager`.
 - Root-owned bind-mount contents may be removed through a one-shot container created from an already-local image. Use a fixed cleanup command and a structured bind mount without networking, wait for success, and always remove the helper.
 - Log processing should normalize stream events into stable progress messages and preserve enough detail for cancellation/failure diagnosis.

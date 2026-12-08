@@ -237,6 +237,35 @@ test('listContainers recognizes Compose Agent Zero containers by their entrypoin
   assert.equal(container.uiUrl, 'http://127.0.0.1:32081/');
 });
 
+test('listContainers discovers unlabelled Tuxee Agent Zero instances by inspected startup arguments', async () => {
+  const docker = new DockerodeDocker({ imageRepo: 'agent0ai/agent-zero' });
+  const wrapper = '/exe/tuxee-entrypoint.sh';
+  const args = ['--', wrapper, '/usr/local/bin/tuxee', 'serve', '--config', '/etc/tuxee/a0.json'];
+  const imageId = 'sha256:' + 'a'.repeat(64);
+  const cases = [
+    { id: 'pinned', image: imageId, path: '/usr/bin/tini', args },
+    { id: 'custom-tag', image: 'local/dev:latest', path: '/usr/bin/tini', args },
+    { id: 'direct', image: 'local/dev:latest', path: wrapper, args: args.slice(2) },
+    { id: 'other-config', image: imageId, path: '/usr/bin/tini', args: [...args.slice(0, -1), '/etc/tuxee/other.json'] },
+    { id: 'generic-tini', image: imageId, path: '/usr/bin/tini', args: ['--', '/usr/bin/sleep', '60'] },
+    { id: 'echo', image: 'local/dev:latest', path: '/bin/echo', args }
+  ];
+  docker.docker = {
+    listContainers: async () => cases.map(({ id, image, path, args }) => ({
+      Id: id, Image: image, Command: [path, ...args].join(' ')
+    })),
+    getContainer: (id) => ({
+      inspect: async () => {
+        const { image, path, args } = cases.find((entry) => entry.id === id);
+        return { Path: path, Args: args, Config: { Image: image } };
+      }
+    })
+  };
+
+  const containers = await docker.listContainers();
+  assert.deepEqual(containers.map((c) => c.containerId), ['pinned', 'custom-tag', 'direct']);
+});
+
 test('listLocalImages can discover tagged images from every local repository', async () => {
   const docker = new DockerodeDocker({ imageRepo: 'agent0ai/agent-zero' });
   docker.docker = {

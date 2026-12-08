@@ -53,12 +53,20 @@ function hasNoneImageTag(imageRef) {
   return tagFromRef(ref) === '<none>';
 }
 
-function looksLikeAgentZeroCommand(command) {
-  return String(command || '').includes('/exe/initialize.sh');
+const TUXEE_ENTRYPOINT = '/exe/tuxee-entrypoint.sh';
+
+function shouldInspectContainerImageRef(imageRef, command, recognized) {
+  const summary = String(command || '');
+  return looksLikeDockerImageId(imageRef) || hasNoneImageTag(imageRef) ||
+    summary.includes('/exe/initialize.sh') || (!recognized && summary.includes(TUXEE_ENTRYPOINT));
 }
 
-function shouldInspectContainerImageRef(imageRef, command) {
-  return looksLikeDockerImageId(imageRef) || hasNoneImageTag(imageRef) || looksLikeAgentZeroCommand(command);
+function hasAgentZeroEntrypoint(inspect) {
+  if (inspect?.Path === '/exe/initialize.sh') return true;
+  const args = Array.isArray(inspect?.Args) ? inspect.Args : [];
+  const runsWrapper = inspect?.Path === TUXEE_ENTRYPOINT ||
+    (inspect?.Path === '/usr/bin/tini' && args[0] === '--' && args[1] === TUXEE_ENTRYPOINT);
+  return runsWrapper && args.some((arg, i) => arg === '--config' && args[i + 1] === '/etc/tuxee/a0.json');
 }
 
 function managedContainerFromLabels(labels) {
@@ -384,7 +392,7 @@ async function inspectContainerImageMetadata(dockerode, containerId) {
     return {
       configImage: typeof inspect?.Config?.Image === 'string' ? inspect.Config.Image : '',
       imageId: typeof inspect?.Image === 'string' ? inspect.Image : '',
-      path: typeof inspect?.Path === 'string' ? inspect.Path : '',
+      isAgentZeroContainer: hasAgentZeroEntrypoint(inspect),
       labels
     };
   } catch {
@@ -968,7 +976,7 @@ export class DockerodeDocker extends DockerInterface {
         let isManagedContainer = managedContainerFromLabels(labels);
         let isAgentZeroContainer = false;
 
-        if (shouldInspectContainerImageRef(image, c?.Command)) {
+        if (shouldInspectContainerImageRef(image, c?.Command, isRepoImage || isManagedContainer)) {
           const inspected = await inspectContainerImageMetadata(this.docker, c?.Id || '');
           if (inspected?.labels) labels = { ...inspected.labels, ...labels };
           if (!imageId && inspected?.imageId) imageId = inspected.imageId;
@@ -978,7 +986,7 @@ export class DockerodeDocker extends DockerInterface {
           }
           isRepoImage = imageRefMatchesRepo(image, repo);
           isManagedContainer = managedContainerFromLabels(labels);
-          isAgentZeroContainer = inspected?.path === '/exe/initialize.sh';
+          isAgentZeroContainer = inspected?.isAgentZeroContainer;
         }
 
         if (!isRepoImage && !isManagedContainer && !isAgentZeroContainer) continue;
