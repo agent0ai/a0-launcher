@@ -624,6 +624,16 @@ test('workspace host folder resolver only returns persistent bind paths', () => 
   assert.equal(workspaceHostPathFromInspect(volumeInspect), '');
   assert.equal(workspaceHostPathFromInspect(nestedVolumeInspect), '');
   assert.equal(workspaceHostPathFromInspect(ephemeralInspect), '');
+  const labels = {
+    'a0.launcher.storage.mode': 'host_directory',
+    'a0.launcher.storage.persistent': 'true',
+    'a0.launcher.storage.hostPath': '/stale'
+  };
+  assert.equal(workspaceHostPathFromInspect({ Config: { Labels: labels }, Mounts: [] }), '');
+  assert.equal(workspaceHostPathFromInspect({ Mounts: [
+    ...runtimeBindInspect.Mounts,
+    { Type: 'tmpfs', Destination: '/a0/usr/' }
+  ] }), '');
 });
 
 test('workspace storage removal plans only target explicit persistent storage', () => {

@@ -337,6 +337,7 @@ test('makeTabsSnapshot exposes only sanitized tab fields', () => {
     title: 'Agent Zero',
     url: 'http://127.0.0.1:32080/',
     containerId: 'abc',
+    workspaceFolder: '/checkout/usr',
     color: ' ROSE ',
     icon: 'terminal',
     loading: false,
@@ -352,6 +353,7 @@ test('makeTabsSnapshot exposes only sanitized tab fields', () => {
       title: 'Agent Zero',
       url: 'http://127.0.0.1:32080/',
       containerId: 'abc',
+      workspaceFolder: '/checkout/usr',
       instanceId: '',
       active: true,
       loading: false,
@@ -966,6 +968,21 @@ test('saved Web UI login aborts a stalled request after its timeout', async () =
   assert.equal(result.attempted, true);
   assert.equal(result.succeeded, false);
   assert.equal(requests[0].aborts, 1);
+});
+
+test('gateway startup rechecks the local workspace even when the tab already shows a mount', async () => {
+  const tab = { kind: 'local', containerId: 'abc', workspaceFolder: '/preview' };
+  const config = { folder: '/manual' };
+  const manager = { getLocalInstanceStorageFolder: async () => ({ path: '/current' }) };
+  const context = vm.createContext({ dockerManager: manager, existingDirectoryPath: value => value || '' });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf('async function localWorkspaceFolder('),
+    source.indexOf('async function persistGatewayConfigForTab(')), context);
+  assert.equal((await context.resolveTabHostWorkspace(tab, config)).path, '/current');
+  manager.getLocalInstanceStorageFolder = async () => { throw Object.assign(new Error(), { code: 'WORKSPACE_FOLDER_UNAVAILABLE' }); };
+  assert.equal((await context.resolveTabHostWorkspace(tab, config)).path, '/manual');
+  manager.getLocalInstanceStorageFolder = async () => { throw new Error('Instance removed'); };
+  await assert.rejects(context.resolveTabHostWorkspace(tab, config), /Instance removed/);
 });
 
 test('a gateway cannot start after its tab closes while credentials are loading', async () => {

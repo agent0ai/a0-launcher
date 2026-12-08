@@ -100,6 +100,8 @@ This scope owns:
 
 ## Work Guidance
 
+- Resolve local host folders from inspected Docker mounts. Storage labels alone cannot establish that a directory backs the current container's workspace.
+
 - Keep Docker Manager as the product layer. Low-level Docker quirks belong in `shell/docker_adapter`.
 - Use helper functions for repeated tag, URL, digest, and port normalization.
 - Keep release matching digest-aware so the UI can distinguish installed images that match or differ from published releases.

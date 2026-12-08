@@ -77,6 +77,11 @@ function configForTarget(state = {}, target = {}) {
   const runtimeConfig = target?.hostAccess?.config;
   const config = normalizeConfig({ configured: false, ...(saved || runtimeConfig) }, defaults, target?.kind);
   config.scopes.computer_use = (saved || runtimeConfig)?.scopes?.computer_use === true;
+  const mountedFolder = target?.workspaceFolder || (runtimeConfig?.folderSource === "instance_workspace" ? runtimeConfig.folder : "");
+  if (target?.kind === "local" && mountedFolder) {
+    config.folder = mountedFolder;
+    config.folderSource = "instance_workspace";
+  }
   if (target?.kind === "remote" && !config.folder) config.folder = defaults.folder;
   return config;
 }
@@ -148,7 +153,7 @@ function bindHostAccessState(root, { configuredSelector = "" } = {}) {
     const configuredOn = !configured || configured.checked;
     if (scopes) scopes.disabled = !configuredOn;
     root.querySelectorAll("[data-host-config-control]").forEach((control) => {
-      control.disabled = !configuredOn || control.dataset.hostLocked === "true";
+      control.disabled = !configuredOn;
     });
     syncScopeDependency(root);
     const summary = root.querySelector("[data-host-scope-summary]");
@@ -177,12 +182,6 @@ function readScopes(root) {
   if (!scopes.files) scopes.file_write = false;
   if (!scopes.file_write) scopes.code_execution = false;
   return scopes;
-}
-
-async function chooseFolder(input) {
-  const result = await window.dockerManagerActions?.chooseHostAccessFolder?.(input?.value || "");
-  if (result?.path && input) input.value = result.path;
-  return result;
 }
 
 function statusLabel(value) {
@@ -427,7 +426,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   const connectionDetail = disconnectedWithoutTab
     ? configured ? "Open this Instance in a Launcher tab to connect." : "Host access is off."
     : runtime.hostLabel || gateway.host_label || "This computer";
-  const folderLocked = config.folderSource === "instance_workspace";
+  let folderLocked = config.folderSource === "instance_workspace";
   const dialog = document.createElement("div");
   dialog.id = "hostAccessDialog";
   dialog.className = "dm-dialog-backdrop";
@@ -458,10 +457,10 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
           detailsContent: `<div class="dm-field">
             <label for="hostAccessFolder">Local folder for files and commands</label>
             <div class="dm-host-folder-row">
-              <input id="hostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(config.folder)}" placeholder="Choose a folder on this computer" data-host-config-control data-host-locked="${folderLocked}">
-              <button class="button" type="button" data-choose-folder data-host-config-control data-host-locked="${folderLocked}"${folderLocked ? " disabled" : ""}>Choose</button>
+              <input id="hostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(config.folder)}" placeholder="Choose a folder on this computer" data-host-config-control>
+              <button class="button" type="button" data-choose-folder data-host-config-control${folderLocked ? " hidden" : ""}>Choose</button>
             </div>
-            <div class="dm-field-hint">${folderLocked ? "Using this Instance's workspace. Agent Zero reads and writes files here. Commands start here but can reach other folders on this computer." : "Agent Zero reads and writes files here. Commands start here but can reach other folders on this computer."}</div>
+            <div class="dm-field-hint"><span data-workspace-hint${folderLocked ? "" : " hidden"}>Using this Instance's workspace. </span>Agent Zero reads and writes files here. Commands start here but can reach other folders on this computer.</div>
           </div>`
         })}
         <details class="dm-advanced dm-host-access-advanced">
@@ -536,7 +535,10 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   dialog.addEventListener("mousedown", (event) => {
     if (event.target === dialog) closeDialog(dialog);
   });
-  dialog.querySelector("[data-choose-folder]")?.addEventListener("click", () => chooseFolder(folder));
+  dialog.querySelector("[data-choose-folder]")?.addEventListener("click", async () => {
+    const result = await window.dockerManagerActions?.chooseHostAccessFolder?.(folder.value);
+    if (!folderLocked && result?.path) folder.value = result.path;
+  });
   dialog.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
     if (await window.dockerManagerActions?.hostGatewayCommand?.(tab.id, "disconnect") !== false) closeDialog(dialog);
   });
@@ -596,11 +598,12 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
       browserSelection: dialog.querySelector("#hostAccessBrowser")?.value || ""
     };
   };
-  const initialSettings = JSON.stringify(readSettings());
+  const initialSettings = readSettings();
   dialog.querySelector("form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const settings = readSettings();
-    if (JSON.stringify(settings) !== initialSettings) {
+    if (JSON.stringify(settings) !== JSON.stringify(initialSettings)) {
+      if (folderLocked) delete settings.folder;
       const saved = await window.dockerManagerActions?.setInstanceHostAccess?.(tab, settings);
       if (saved === false) return;
     }
@@ -613,6 +616,14 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
     const nextTab = nextState?.instanceTabs?.tabs?.find((candidate) => candidate?.id === tab.id);
     if (!nextTab) return;
     const nextConfig = configForTarget(nextState, nextTab);
+    const mounted = nextConfig.folderSource === "instance_workspace";
+    if (mounted !== folderLocked || (mounted && folder.value !== nextConfig.folder)) {
+      folderLocked = mounted;
+      folder.value = nextConfig.folder;
+      initialSettings.folder = nextConfig.folder;
+      dialog.querySelector("[data-choose-folder]").hidden = mounted;
+      dialog.querySelector("[data-workspace-hint]").hidden = !mounted;
+    }
     const nextRuntime = nextTab.hostAccess || {};
     syncConnectionControls(dialog, nextRuntime);
     const nextGateway = nextRuntime.gateway || {};

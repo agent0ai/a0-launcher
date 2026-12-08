@@ -58,12 +58,16 @@ test('an open Host access dialog follows recovery and saves only changed permiss
   const tab = { id: "tab", containerId: "instance", hostAccess: { state: "error", retryable: true } };
   openHostAccessDialog(tab, {});
   assert.equal(fields.get("[data-retry]").hidden, false);
+  tab.kind = "local";
+  tab.workspaceFolder = "/repo/usr";
   tab.hostAccess = { state: "connected", connected: true };
   update({ detail: { instanceTabs: { tabs: [tab] } } });
   assert.equal(fields.get("[data-host-connection-label]").textContent, "Connected");
   assert.equal(fields.get("[data-retry]").hidden, true);
   assert.equal(fields.get("[data-disconnect]").hidden, false);
   assert.equal(fields.get("[data-compatibility]").textContent, "Ready");
+  assert.equal(fields.get("#hostAccessFolder").value, "/repo/usr");
+  assert.equal(fields.get("[data-choose-folder]").hidden, true);
   await form.submit({ preventDefault() {} });
   assert.equal(saved.length, 0);
 
@@ -72,6 +76,7 @@ test('an open Host access dialog follows recovery and saves only changed permiss
   await form.submit({ preventDefault() {} });
   assert.equal(saved.length, 1);
   assert.equal(saved[0].configured, true);
+  assert.equal(Object.hasOwn(saved[0], "folder"), false);
 });
 
 test('scope binding keeps the permission summary current', () => {
@@ -166,6 +171,22 @@ test('saved Instance choices win over stale runtime gateway configuration', () =
   assert.equal(config.configured, true);
   assert.equal(config.scopes.browser, true);
   assert.equal(config.scopes.computer_use, true);
+});
+
+test('a local mount supplies the folder independently of saved permissions and fallback folders', () => {
+  const state = { hostAccess: { defaults: { folder: '/default' }, instances: {
+    'local:abc': { configured: false, masterEnabled: false, folder: '/manual' },
+    'remote:abc': { configured: false, folder: '/remote-choice' }
+  } } };
+  const local = { kind: 'local', containerId: 'abc', workspaceFolder: '/checkout/usr' };
+  const config = configForTarget(state, local);
+  assert.equal(config.folder, local.workspaceFolder);
+  assert.equal(config.folderSource, 'instance_workspace');
+  assert.equal(config.configured, false);
+  assert.equal(config.masterEnabled, false);
+  assert.equal(configForTarget(state, { ...local, containerId: 'unsaved' }).folder, local.workspaceFolder);
+  assert.equal(configForTarget(state, { ...local, workspaceFolder: '' }).folder, '/manual');
+  assert.equal(configForTarget(state, { ...local, kind: 'remote', instanceId: 'abc' }).folder, '/remote-choice');
 });
 
 test('File write controls Code execution without hiding file reads', () => {

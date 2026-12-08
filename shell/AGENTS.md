@@ -106,6 +106,8 @@ This scope owns:
 
 ## Work Guidance
 
+- Resolve the host directory backing a local Instance's workspace when opening its tab. Publish it independently of Host access preferences so attached and detached settings can show it while disconnected. Folder discovery grants no permissions.
+
 - Keep main-process code as orchestration. Put reusable Docker behavior in `shell/docker_manager` or `shell/docker_adapter`.
 - Prefer one IPC method per user intent rather than generic "run command" bridges.
 - When adding a renderer-visible action, update `shell/preload.js`, `shell/main.js`, `app/docker_manager.js`, and the owning `AGENTS.md` files in the same session.

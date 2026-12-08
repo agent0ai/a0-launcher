@@ -341,6 +341,8 @@ function makeTabsSnapshot(tabs, activeTabId) {
         title: typeof safeTab.title === 'string' ? safeTab.title : '',
         url: typeof safeTab.url === 'string' ? safeTab.url : '',
         containerId: typeof safeTab.containerId === 'string' ? safeTab.containerId : '',
+        ...(safeTab.kind === 'local' && typeof safeTab.workspaceFolder === 'string' && safeTab.workspaceFolder
+          ? { workspaceFolder: safeTab.workspaceFolder } : {}),
         instanceId: typeof safeTab.instanceId === 'string' ? safeTab.instanceId : '',
         active: safeTab.id === activeTabId,
         loading: Boolean(safeTab.loading),

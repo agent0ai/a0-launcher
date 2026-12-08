@@ -97,6 +97,7 @@ This scope owns:
 ## Work Guidance
 
 - An open Host access dialog follows the tab's connection status, diagnostics and recovery controls on attached and detached surfaces. Saving unchanged settings closes the dialog and preserves the gateway, including while it reconnects.
+- Show the local tab's shell-resolved workspace bind even before Host access is enabled. Hide the folder chooser when the bind supplies the folder. Saving permissions preserves the separately saved fallback folder.
 
 - Keep component scripts pure enough to rerender repeatedly from state without accumulating duplicate event listeners.
 - Use stable element ids inside a component only within that component's loaded fragment; do not rely on ids owned by sibling components.

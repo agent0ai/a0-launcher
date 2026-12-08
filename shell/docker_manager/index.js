@@ -1084,7 +1084,7 @@ function workspaceStorageFromInspect(inspect) {
   const labels = normalizeDockerLabels(inspect?.Config?.Labels);
   const fromLabels = workspaceStorageFromLabels(labels);
   const mounts = Array.isArray(inspect?.Mounts) ? inspect.Mounts : [];
-  const mount = mounts.find((item) => String(item?.Destination || '').trim() === WORKSPACE_MOUNT_TARGET) || null;
+  const mount = mounts.find((item) => String(item?.Destination || '').trim().replace(/\/+$/, '') === WORKSPACE_MOUNT_TARGET) || null;
   if (mount) {
     const type = String(mount.Type || '').toLowerCase();
     const mode = type === 'volume' ? STORAGE_MODE_NAMED_VOLUME : type === 'bind' ? STORAGE_MODE_HOST_DIRECTORY : fromLabels?.mode || 'custom_mount';
@@ -1126,7 +1126,7 @@ function workspaceStorageFromInspect(inspect) {
 }
 
 function workspaceHostPathFromInspect(inspect) {
-  const storage = workspaceStorageFromInspect(inspect);
+  const storage = workspaceStorageFromInspect({ Mounts: inspect?.Mounts });
   const hostPath = typeof storage?.hostPath === 'string' ? storage.hostPath.trim() : '';
   return storage?.persistent && hostPath ? path.resolve(hostPath) : '';
 }

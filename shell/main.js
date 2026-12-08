@@ -1841,17 +1841,20 @@ async function coreSupportsLauncherGateway(host) {
   }
 }
 
+async function localWorkspaceFolder(containerId) {
+  try {
+    const storage = await dockerManager.getLocalInstanceStorageFolder(containerId);
+    return existingDirectoryPath(storage?.path);
+  } catch (error) {
+    if (error?.code === 'WORKSPACE_FOLDER_UNAVAILABLE') return '';
+    throw error;
+  }
+}
+
 async function resolveTabHostWorkspace(tab, config) {
   if (tab?.kind === 'local' && tab.containerId) {
-    try {
-      const storage = await dockerManager.getLocalInstanceStorageFolder(tab.containerId);
-      const mountedFolder = existingDirectoryPath(storage?.path);
-      if (mountedFolder) {
-        return { path: mountedFolder, source: 'instance_workspace' };
-      }
-    } catch (error) {
-      if (error?.code !== 'WORKSPACE_FOLDER_UNAVAILABLE') throw error;
-    }
+    const mountedFolder = await localWorkspaceFolder(tab.containerId);
+    if (mountedFolder) return { path: mountedFolder, source: 'instance_workspace' };
   }
   const configuredFolder = existingDirectoryPath(config?.folder);
   return configuredFolder
@@ -1924,6 +1927,7 @@ async function startHostGatewayForTab(tab, { force = false } = {}) {
     }), config);
     return null;
   }
+  if (tab.kind === 'local') tab.workspaceFolder = workspace.source === 'instance_workspace' ? workspace.path : '';
   if (!workspace.path) {
     setTabHostAccess(tab, hostAccessStatus('needs_action', {
       code: 'HOST_FOLDER_REQUIRED',
@@ -1993,9 +1997,6 @@ async function startHostGatewayForTab(tab, { force = false } = {}) {
     browserSelection: config.browserSelection,
     env: a0CliLaunchEnv(host, credentials)
   };
-  config.folder = workspace.path;
-  config.folderSource = workspace.source;
-  tab.hostAccessConfig = config;
   const status = hostGatewaySupervisor.start(hostGatewayLeaseKey(tab), launch, { force });
   setTabHostAccess(tab, status, config);
   return status;
@@ -2624,6 +2625,7 @@ async function resolveInstanceUiTarget(body) {
       kind: 'local',
       instanceId: '',
       containerId,
+      workspaceFolder: await localWorkspaceFolder(containerId).catch(() => ''),
       section,
       title: sanitizeInstanceTabTitle(request.title, 'Agent Zero'),
       color: normalizeInstanceColor(request.color),
@@ -2842,6 +2844,7 @@ async function openInstanceTab(target) {
 
   const entryUrl = target.entryUrl || target.url;
   let existing = findInstanceTabByKey(target.key);
+  if (existing && target.kind === 'local') existing.workspaceFolder = target.workspaceFolder;
   if (existing?.detached) {
     const detachedWindow = existing.detachedWindow;
     if (detachedWindow && !detachedWindow.isDestroyed()) {
@@ -2907,6 +2910,7 @@ async function openInstanceTab(target) {
     entryUrl,
     containerId: target.containerId || '',
     instanceId: target.instanceId || '',
+    workspaceFolder: target.workspaceFolder,
     color: normalizeInstanceColor(target.color),
     icon: normalizeInstanceIcon(target.icon),
     gatewayHost: gatewayHostUrl(target.url),
