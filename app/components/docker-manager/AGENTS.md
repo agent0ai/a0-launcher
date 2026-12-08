@@ -96,6 +96,8 @@ This scope owns:
 
 ## Work Guidance
 
+- An open Host access dialog follows the tab's connection status, diagnostics and recovery controls on attached and detached surfaces. Saving unchanged settings closes the dialog and preserves the gateway, including while it reconnects.
+
 - Keep component scripts pure enough to rerender repeatedly from state without accumulating duplicate event listeners.
 - Use stable element ids inside a component only within that component's loaded fragment; do not rely on ids owned by sibling components.
 - Prefer short task-oriented copy. Avoid explanatory paragraphs when a label, status, or action name will do.

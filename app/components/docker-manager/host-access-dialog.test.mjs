@@ -17,12 +17,61 @@ const {
   hostAccessActionMessage,
   normalizeConfig,
   normalizeScopes,
+  openHostAccessDialog,
   scopeFieldsHtml,
   watchBrowserSetupFailure
 } = await import('./host-access-dialog.js');
 
 test('scope dependency binding tolerates non-parsing test and fallback DOMs', () => {
   assert.doesNotThrow(() => bindScopeDependency(null));
+});
+
+test('an open Host access dialog follows recovery and saves only changed permissions', async (t) => {
+  const fields = new Map();
+  const form = {};
+  const dialog = {
+    isConnected: true,
+    addEventListener() {},
+    remove() { this.isConnected = false; },
+    querySelectorAll: () => [],
+    querySelector(selector) {
+      if (!fields.has(selector)) fields.set(selector, { addEventListener() {} });
+      return selector === "form" ? form : fields.get(selector);
+    }
+  };
+  form.addEventListener = (_type, submit) => { form.submit = submit; };
+  const saved = [];
+  let update;
+  const oldWindow = globalThis.window;
+  const oldDocument = globalThis.document;
+  t.after(() => {
+    if (oldWindow === undefined) delete globalThis.window; else globalThis.window = oldWindow;
+    if (oldDocument === undefined) delete globalThis.document; else globalThis.document = oldDocument;
+  });
+  globalThis.document = { getElementById: () => null, createElement: () => dialog, body: { appendChild() {} } };
+  globalThis.window = {
+    addEventListener(_type, listener) { update = listener; },
+    removeEventListener() {},
+    setTimeout() {},
+    dockerManagerActions: { setInstanceHostAccess(_tab, config) { saved.push(config); } }
+  };
+  const tab = { id: "tab", containerId: "instance", hostAccess: { state: "error", retryable: true } };
+  openHostAccessDialog(tab, {});
+  assert.equal(fields.get("[data-retry]").hidden, false);
+  tab.hostAccess = { state: "connected", connected: true };
+  update({ detail: { instanceTabs: { tabs: [tab] } } });
+  assert.equal(fields.get("[data-host-connection-label]").textContent, "Connected");
+  assert.equal(fields.get("[data-retry]").hidden, true);
+  assert.equal(fields.get("[data-disconnect]").hidden, false);
+  assert.equal(fields.get("[data-compatibility]").textContent, "Ready");
+  await form.submit({ preventDefault() {} });
+  assert.equal(saved.length, 0);
+
+  openHostAccessDialog(tab, {});
+  fields.get('#hostAccessConfigured').checked = true;
+  await form.submit({ preventDefault() {} });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].configured, true);
 });
 
 test('scope binding keeps the permission summary current', () => {
@@ -439,7 +488,7 @@ test('Instance headers own Host access and detached reattach controls', async ()
   assert.doesNotMatch(tabsSource, /dm-host-status-dot/);
   assert.match(dialogSource, /data-disconnect>Disconnect/);
   assert.match(dialogSource, /data-reconnect>Reconnect/);
-  assert.match(dialogSource, /dm-host-access-summary[\s\S]*\$\{connectionAction\}/);
+  assert.match(dialogSource, /dm-host-access-summary[\s\S]*data-disconnect>Disconnect/);
   assert.match(dialogSource, /hostGatewayCommand\?\.\(tab\.id, "disconnect"\)/);
   assert.match(dialogSource, /hostGatewayCommand\?\.\(tab\.id, "reconnect"\)/);
   assert.match(detachedHtml, /detachedInstanceName/);

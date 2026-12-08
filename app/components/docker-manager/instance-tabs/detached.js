@@ -21,6 +21,7 @@ function render(snapshot) {
   tab = (Array.isArray(snapshot?.tabs) ? snapshot.tabs : []).find((candidate) => candidate?.id === tabId) || null;
   if (!tab) return;
   window.__dmLastState = { instanceTabs: snapshot };
+  window.dispatchEvent(new CustomEvent("dm:state", { detail: window.__dmLastState }));
 
   const title = tab.title || "Agent Zero";
   const state = String(tab.hostAccess?.state || "disconnected");

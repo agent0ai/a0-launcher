@@ -391,6 +391,20 @@ function closeDialog(dialog) {
   window.dockerManagerActions?.syncInstanceTabBounds?.();
 }
 
+function syncConnectionControls(dialog, runtime) {
+  const { state, suppressed, connected, code } = runtime;
+  dialog.querySelector("[data-reconnect]").hidden = !suppressed;
+  dialog.querySelector("[data-disconnect]").hidden = !!suppressed || !(connected || state === "connecting");
+  dialog.querySelector("[data-retry]").hidden = !(runtime.retryable || ["error", "needs_action"].includes(state));
+  dialog.querySelector("[data-compatibility]").textContent = code === "CLI_UPDATE_REQUIRED"
+    ? "Launcher setup needs attention"
+    : ["CORE_UPDATE_REQUIRED", "CONTRACT_MISMATCH", "PLUGIN_MISSING"].includes(code)
+      ? "Update Launcher or Agent Zero to use Host access"
+      : code === "AUTH_REQUIRED"
+        ? "Sign in to this Instance"
+        : ["connected", "paused", "needs_action"].includes(state) ? "Ready" : "Checked when you connect";
+}
+
 function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   if (!instanceKey(tab)) return false;
   closeDialog(document.getElementById("hostAccessDialog"));
@@ -401,8 +415,6 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   let browser = details.browser || {};
   const computer = details.computer_use || {};
   const stateName = String(runtime.state || "disconnected");
-  const reconnectAvailable = runtime.suppressed === true;
-  const disconnectAvailable = !reconnectAvailable && (runtime.connected === true || stateName === "connecting");
   const disconnectedWithoutTab = !tab.id && stateName === "disconnected";
   const configured = config.configured && config.masterEnabled;
   const browserAllowed = configured && config.scopes.browser === true;
@@ -415,20 +427,6 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   const connectionDetail = disconnectedWithoutTab
     ? configured ? "Open this Instance in a Launcher tab to connect." : "Host access is off."
     : runtime.hostLabel || gateway.host_label || "This computer";
-  const connectionAction = reconnectAvailable
-    ? '<button class="button confirm dm-host-access-connection-action" type="button" data-reconnect>Reconnect</button>'
-    : disconnectAvailable
-      ? '<button class="button dm-host-access-connection-action" type="button" data-disconnect>Disconnect</button>'
-      : "";
-  const compatibility = runtime.code === "CLI_UPDATE_REQUIRED"
-    ? "Launcher setup needs attention"
-    : ["CORE_UPDATE_REQUIRED", "CONTRACT_MISMATCH", "PLUGIN_MISSING"].includes(runtime.code)
-      ? "Update Launcher or Agent Zero to use Host access"
-      : runtime.code === "AUTH_REQUIRED"
-        ? "Sign in to this Instance"
-        : stateName === "connected" || stateName === "paused" || stateName === "needs_action"
-          ? "Ready"
-          : "Checked when you connect";
   const folderLocked = config.folderSource === "instance_workspace";
   const dialog = document.createElement("div");
   dialog.id = "hostAccessDialog";
@@ -446,7 +444,8 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
         <div class="dm-host-access-summary">
           <span class="dm-host-status-dot ${escapeHtml(stateName)}" aria-hidden="true"></span>
           <div><strong data-host-connection-label>${escapeHtml(connectionLabel)}</strong><small data-host-connection-detail>${escapeHtml(connectionDetail)}</small></div>
-          ${connectionAction}
+          <button class="button dm-host-access-connection-action" type="button" data-disconnect>Disconnect</button>
+          <button class="button confirm dm-host-access-connection-action" type="button" data-reconnect>Reconnect</button>
         </div>
         <div class="dm-host-access-notice ${stateName === "error" ? "error" : ""}" data-host-action-notice${actionMessage ? "" : " hidden"}>${escapeHtml(actionMessage)}</div>
         ${scopeFieldsHtml("hostAccessInstance", config.scopes, {
@@ -474,7 +473,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
               <div class="dm-field-hint" data-browser-support-message${browserDetail ? "" : " hidden"}>${escapeHtml(browserDetail)}</div>
             </div>
             <div class="dm-host-access-diagnostics">
-              <div><span>Connection</span><strong>${escapeHtml(compatibility)}</strong></div>
+              <div><span>Connection</span><strong data-compatibility></strong></div>
               <div><span>Browser</span><strong data-browser-readiness>${escapeHtml(browserReadiness)}</strong></div>
               <div><span>Computer Use</span><strong data-computer-use-readiness>${escapeHtml(computerSetup.label)}</strong></div>
             </div>
@@ -483,7 +482,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
       </div>
       <div class="dm-dialog-footer dm-host-access-footer">
         <div class="dm-dialog-footer-group">
-          ${runtime.retryable || ["error", "needs_action"].includes(stateName) ? '<button class="button" type="button" data-retry>Retry</button>' : ""}
+          <button class="button" type="button" data-retry>Retry</button>
           <button class="button" type="button" data-prepare-browser${browserAllowed && browserSetupAvailable(browser) ? "" : " hidden"}>Set up browser</button>
           <button class="button" type="button" data-setup-computer${computerSetup.canSetup && !computerSetup.restartRequired ? "" : " hidden"}>${escapeHtml(computerSetup.actionLabel)}</button>
           <button class="button confirm" type="button" data-restart-computer${computerSetup.restartRequired ? "" : " hidden"}>Restart Launcher</button>
@@ -495,6 +494,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
         </div>
       </div>
     </form>`;
+  syncConnectionControls(dialog, runtime);
   const folder = dialog.querySelector("#hostAccessFolder");
   bindScopeDependency(dialog);
   bindHostAccessState(dialog, {
@@ -586,17 +586,25 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   dialog.querySelector("[data-restart-computer]")?.addEventListener("click", () => {
     window.dockerManagerActions?.hostGatewayCommand?.(tab.id, "restart_computer_use");
   });
-  dialog.querySelector("form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  const readSettings = () => {
     const enabled = configuredInput?.checked === true;
-    const saved = await window.dockerManagerActions?.setInstanceHostAccess?.(tab, {
+    return {
       configured: enabled,
       masterEnabled: enabled,
       folder: folder?.value || "",
       scopes: readScopes(dialog),
       browserSelection: dialog.querySelector("#hostAccessBrowser")?.value || ""
-    });
-    if (saved !== false) closeDialog(dialog);
+    };
+  };
+  const initialSettings = JSON.stringify(readSettings());
+  dialog.querySelector("form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const settings = readSettings();
+    if (JSON.stringify(settings) !== initialSettings) {
+      const saved = await window.dockerManagerActions?.setInstanceHostAccess?.(tab, settings);
+      if (saved === false) return;
+    }
+    closeDialog(dialog);
   });
   document.body.appendChild(dialog);
   const onState = (event) => {
@@ -606,6 +614,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
     if (!nextTab) return;
     const nextConfig = configForTarget(nextState, nextTab);
     const nextRuntime = nextTab.hostAccess || {};
+    syncConnectionControls(dialog, nextRuntime);
     const nextGateway = nextRuntime.gateway || {};
     const nextBrowser = nextGateway.status?.browser || {};
     browser = nextBrowser;
