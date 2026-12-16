@@ -65,7 +65,7 @@ Runtime and release contracts:
 A0_LAUNCHER_LOCAL_REPO=/home/eclypso/a0/a0-launcher npm start
 ```
 
-- The compact header shows the Agent Zero wordmark without visible launcher version text. Electron `app.getVersion()` still reads the root `package.json` version and remains available through renderer metadata for diagnostics and update decisions.
+- The side panel shows the Agent Zero wordmark without visible launcher version text. Electron `app.getVersion()` still reads the root `package.json` version and remains available through renderer metadata for diagnostics and update decisions.
 - Keep `package.json` and the root entries in `package-lock.json` aligned with the current two-segment release line, such as `1.2`, so local `npm start` runs do not show stale metadata.
 - Packaged or non-local runs fetch `content.json` from the latest GitHub Release for the configured launcher repo and unpack it under Electron `userData`.
 - Packaged startup uses `electron-updater` GitHub metadata to compare Electron `app.getVersion()` with the latest launcher executable release. When a newer launcher executable is available, the loading screen may hold with `Update` and `Continue` actions; `Update` downloads the updater payload and then runs `a0 update` before restarting through `quitAndInstall()` once the payload is ready. A CLI update failure remains non-blocking and is logged.

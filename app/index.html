@@ -28,12 +28,12 @@
 
 <body class="dark-mode device-pointer" x-data>
   <div class="dm-page">
-    <div class="dm-header">
-      <x-component path="components/docker-manager/status-header/index.html"></x-component>
-    </div>
     <x-component class="dm-instance-tabs-host" path="components/docker-manager/instance-tabs/index.html"></x-component>
     <div class="dm-layout">
-      <x-component class="dm-sidebar-host" path="components/docker-manager/sidebar/index.html"></x-component>
+      <div class="dm-rail">
+        <x-component class="dm-sidebar-host" path="components/docker-manager/sidebar/index.html"></x-component>
+        <x-component class="dm-rail-footer" path="components/docker-manager/status-header/index.html"></x-component>
+      </div>
       <main class="dm-main">
         <div class="dm-tab-content active" data-tab="sessions">
           <x-component path="components/docker-manager/local-testing/index.html"></x-component>

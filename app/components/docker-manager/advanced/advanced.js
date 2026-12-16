@@ -743,7 +743,7 @@ function renderDiagnostics(state) {
     ["Docker free", fmtBytes(state?.storage?.freeBytes)],
     ["Images used", fmtBytes(state?.storage?.usedBytes)]
   ]));
-  box.appendChild(diagnosticSection("Launcher Inventory", [
+  box.appendChild(diagnosticSection("Launcher inventory", [
     ["Versions", String((state?.images || []).length || 0)],
     ["Instances", String((state?.containers || []).length || 0)],
     ["Storage volumes", String((state?.volumes || []).length || 0)]

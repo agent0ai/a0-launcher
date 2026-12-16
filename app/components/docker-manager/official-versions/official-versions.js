@@ -313,7 +313,7 @@ function bindInstallFilterControls() {
 
 function renderEntryCard(entry, state, entries) {
   const card = document.createElement("div");
-  card.className = isVisibleChannelEntry(entry) ? "dm-card dm-card-highlight" : "dm-card";
+  card.className = "dm-card";
 
   const visual = createVersionVisual(entry.title || entry.tag, { seed: entry.tag || entry.title });
 
@@ -339,6 +339,9 @@ function renderEntryCard(entry, state, entries) {
     badge.className = "badge badge-release-match";
     badge.textContent = releaseMatchBadgeLabel(entry.matchedReleaseTag);
     title.appendChild(badge);
+  }
+  if (!title.children.length && title.textContent === visual.textContent) {
+    title.classList.add("is-redundant");
   }
   body.appendChild(title);
 
@@ -459,7 +462,7 @@ function render(state) {
     subtitle.textContent = awaitingFirstInventory
       ? "Checking versions..."
       : allEntries.length
-      ? `${installedCount} installed · ${availableCount} available`
+      ? `${installedCount} installed, ${availableCount} available`
       : "0 versions detected";
   }
 

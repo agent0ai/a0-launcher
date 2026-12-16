@@ -138,9 +138,8 @@ function createInstanceVisual(value, options = {}) {
   const badge = versionVisualLabel(options.badge || options.version || "", "");
   const seed = String(options.seed || value || badge || "instance");
   const tone = toneForSeed(seed, options.color || "");
-  const lengthClass = label.length > 14 ? " is-compact" : label.length > 10 ? " is-long" : "";
   const visual = document.createElement("div");
-  visual.className = `dm-card-visual dm-card-instance-visual${lengthClass}`;
+  visual.className = "dm-card-visual dm-card-instance-visual";
   visual.style.setProperty("--dm-version-fg", tone.fg);
   visual.style.setProperty("--dm-version-bg", tone.bg);
   visual.style.setProperty("--dm-version-border", tone.border);

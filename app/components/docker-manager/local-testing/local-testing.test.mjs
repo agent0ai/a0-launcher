@@ -150,9 +150,11 @@ test('instance visual color stays stable when the badge changes', () => {
   assert.equal(next.children[1].textContent, '2.0');
 });
 
-test('version-like instance names use compact visual text', () => {
-  assert.equal(createInstanceVisual('agent-zero').className.includes('is-compact'), false);
-  assert.equal(createInstanceVisual('agent-zero-v2.0').className.includes('is-compact'), true);
+test('instance names share one visual size whatever their length', () => {
+  assert.equal(
+    createInstanceVisual('a0').className,
+    createInstanceVisual('agent-zero-memory-episodes').className
+  );
 });
 
 test('instances without a health version retain image provenance as fallback', () => {
