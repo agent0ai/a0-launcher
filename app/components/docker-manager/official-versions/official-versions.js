@@ -198,7 +198,7 @@ function statusForEntry(entry) {
   }
 
   if (entry.availability === "update_available" || entry.differsFromPublished) {
-    return null;
+    return { className: "status-update", label: "Update available" };
   }
 
   if (entry.availability === "installed") {

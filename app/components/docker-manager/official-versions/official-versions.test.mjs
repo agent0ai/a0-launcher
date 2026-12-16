@@ -63,11 +63,14 @@ test('update-ready version entries expose only Run', () => {
   assert.equal(actions[0].className, 'button confirm');
 });
 
-test('update-ready version entries do not render a duplicate status chip', () => {
-  assert.equal(statusForEntry({
+test('update-ready version entries always show a status word', () => {
+  assert.deepEqual(statusForEntry({
     tag: 'ready',
     availability: 'update_available'
-  }), null);
+  }), {
+    className: 'status-update',
+    label: 'Update available'
+  });
 
   assert.deepEqual(statusForEntry({
     tag: 'latest',
