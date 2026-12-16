@@ -520,6 +520,7 @@ function computeCardMenuPlacement({
   popoverHeight,
   viewportWidth,
   viewportHeight,
+  headerHeight = 0,
   footerHeight = 0,
   edgeGap = 12,
   menuGap = 6
@@ -530,13 +531,14 @@ function computeCardMenuPlacement({
   const triggerBottom = Number(safeTrigger.bottom) || 0;
   const safeViewportWidth = Math.max(0, Number(viewportWidth) || 0);
   const safeViewportHeight = Math.max(0, Number(viewportHeight) || 0);
+  const safeHeaderHeight = Math.max(0, Number(headerHeight) || 0);
   const safeFooterHeight = Math.max(0, Number(footerHeight) || 0);
   const safePopoverWidth = Math.max(0, Number(popoverWidth) || 0);
   const safePopoverHeight = Math.max(0, Number(popoverHeight) || 0);
   const safeEdgeGap = Math.max(0, Number(edgeGap) || 0);
   const safeMenuGap = Math.max(0, Number(menuGap) || 0);
 
-  const usableTop = safeEdgeGap;
+  const usableTop = safeHeaderHeight + safeEdgeGap;
   const usableBottom = Math.max(usableTop, safeViewportHeight - safeFooterHeight - safeEdgeGap);
   const usableHeight = Math.max(0, usableBottom - usableTop);
   const height = Math.min(safePopoverHeight, usableHeight);
@@ -594,12 +596,15 @@ function positionCardMenu(menu) {
   const popoverRect = popover.getBoundingClientRect();
   const viewportWidth = window.innerWidth || document.documentElement?.clientWidth || 0;
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+  // The Instance tab strip is a fixed overlay above the menu layer.
+  const tabStrip = document.querySelector?.(".dm-instance-tabs.has-tabs .dm-instance-tab-strip");
   const placement = computeCardMenuPlacement({
     triggerRect,
     popoverWidth: popoverRect.width || popover.scrollWidth || 0,
     popoverHeight: popover.scrollHeight || popoverRect.height || 0,
     viewportWidth,
     viewportHeight,
+    headerHeight: tabStrip?.getBoundingClientRect().bottom || 0,
     footerHeight: 0,
     edgeGap,
     menuGap

@@ -588,6 +588,21 @@ test('card menu placement reserves fixed bottom chrome in short windows', () => 
   assert.ok(placement.top + placement.maxHeight <= 650 - 48 - 12);
 });
 
+test('card menu placement stays below the Instance tab strip', () => {
+  const placement = computeCardMenuPlacement({
+    triggerRect: { top: 440, right: 550, bottom: 472 },
+    popoverWidth: 184,
+    popoverHeight: 400,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    headerHeight: 47
+  });
+
+  assert.equal(placement.openDown, false);
+  assert.equal(placement.top, 47 + 12);
+  assert.equal(placement.maxHeight, 400);
+});
+
 test('card menu placement clamps horizontal overflow', () => {
   const placement = computeCardMenuPlacement({
     triggerRect: { top: 120, right: 86, bottom: 152 },
