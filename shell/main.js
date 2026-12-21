@@ -31,6 +31,9 @@ const {
   instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
+  makeTabSession,
+  tabSessionRequests,
+  orderTabsBySession,
   findInstanceTabByWebContents,
   instanceContextMenuActions,
   reloadInstanceWebContents,
@@ -239,6 +242,10 @@ let mainWindow;
 let contentInitialized = false;
 let instanceTabs = new Map();
 let activeInstanceTabId = '';
+// 'pending' until the first Docker Manager state, 'restoring' while the saved
+// tabs reopen, 'live' while changes are saved, 'closed' once teardown starts.
+let instanceTabSessionPhase = '';
+let instanceTabSessionSaved = '';
 let instanceTabBounds = null;
 let instanceTabSeq = 0;
 const observedInstanceLoginSessions = new WeakSet();
@@ -1374,6 +1381,7 @@ async function continueToAppContent() {
     if (remainingEntryMs > 0) await wait(remainingEntryMs);
   }
   await loadAppContent();
+  instanceTabSessionPhase = 'pending';
   void a0TagController?.sync?.().catch?.(() => {});
   scheduleRuntimeSetupResume();
   scheduleComputerUseSetupResume();
@@ -2424,7 +2432,64 @@ function sendInstanceTabsEvent() {
     const wc = tab.detachedWindow?.webContents;
     if (wc && !wc.isDestroyed()) wc.send('docker-manager:instanceTabs', snapshot);
   }
+  saveInstanceTabSession();
   void a0TagController?.refresh?.().catch?.(() => {});
+}
+
+function saveInstanceTabSession() {
+  if (instanceTabSessionPhase !== 'live') return;
+  const session = makeTabSession(instanceTabs, activeInstanceTabId);
+  const json = JSON.stringify(session);
+  if (json === instanceTabSessionSaved) return;
+  instanceTabSessionSaved = json;
+  void dockerManager.setInstanceTabSession(session).catch((error) => {
+    console.warn('[instance-tabs] unable to save the open tabs', error?.message || error);
+  });
+}
+
+// The Settings switch may have changed, and the store keeps no session while it is off:
+// write the open tabs again so switching it on saves them straight away.
+function resaveInstanceTabSession() {
+  instanceTabSessionSaved = '';
+  saveInstanceTabSession();
+}
+
+// Reopens the tabs that were open at the last quit, once per launch. An Instance
+// that is gone, stopped, or unreachable drops out of the session.
+async function restoreInstanceTabSession(state) {
+  if (instanceTabSessionPhase !== 'pending' || mainWindowMode !== 'app') return;
+  instanceTabSessionPhase = 'restoring';
+  try {
+    const session = await dockerManager.getInstanceTabSession();
+    instanceTabSessionSaved = JSON.stringify(session);
+    const requests = tabSessionRequests(session, state?.containers);
+    // Each tab reopens at its own pace, so one slow Instance cannot hold back the rest.
+    await Promise.all(session.map(async (entry, index) => {
+      if (!requests[index]) return;
+      try {
+        const target = await resolveInstanceUiTarget(requests[index]);
+        const selected = activeInstanceTabId;
+        const opening = openInstanceTab(target);
+        // openInstanceTab registers and selects a new tab before its first await. Put it in
+        // its saved place, and keep the current selection unless it was the active tab.
+        instanceTabs = orderTabsBySession(instanceTabs, session);
+        if (!entry.active) activeInstanceTabId = selected;
+        applyActiveInstanceTabBounds();
+        sendInstanceTabsEvent();
+        const { tabId } = await opening;
+        if (entry.detached) await detachInstanceTab(tabId);
+      } catch {
+        // This Instance is not available now; its tab drops out of the session.
+      }
+    }));
+  } catch (error) {
+    console.warn('[instance-tabs] unable to restore the open tabs', error?.message || error);
+  } finally {
+    if (instanceTabSessionPhase === 'restoring') {
+      instanceTabSessionPhase = 'live';
+      saveInstanceTabSession();
+    }
+  }
 }
 
 function updateOpenInstanceAppearance(kind, id, appearance = {}) {
@@ -2537,6 +2602,7 @@ function destroyInstanceTab(tab, reason = 'destroyed') {
 }
 
 function cleanupInstanceTabs() {
+  instanceTabSessionPhase = 'closed';
   for (const tab of instanceTabs.values()) {
     destroyInstanceTab(tab, 'app_cleanup');
   }
@@ -4364,6 +4430,7 @@ function sanitizeDockerManagerState(state) {
     cli: getA0CliStatus(),
     instanceDefaults,
     a0Tag: publicA0TagState(a0TagIn),
+    restoreInstanceTabs: state?.restoreInstanceTabs !== false,
     hostAccess: {
       version: 1,
       onboardingComplete: hostAccessIn.onboardingComplete,
@@ -4637,6 +4704,7 @@ dockerManager.events.on('state', (state) => {
   } catch {
     // ignore
   }
+  void restoreInstanceTabSession(state);
 });
 
 dockerManager.events.on('host-access-computer-use-enabled', (identity = {}) => {
@@ -4715,9 +4783,11 @@ ipcMain.handle('docker-manager:setSettings', async (_event, body) => {
         enabled: a0Tag.enabled === true,
         instanceKey: typeof a0Tag.instanceKey === 'string' ? a0Tag.instanceKey : '',
         defaultProfile: typeof a0Tag.defaultProfile === 'string' ? a0Tag.defaultProfile : ''
-      }
+      },
+      ...(typeof body.restoreInstanceTabs === 'boolean' ? { restoreInstanceTabs: body.restoreInstanceTabs } : {})
     });
     for (const tab of instanceTabs.values()) void restartHostGatewayForTab(tab);
+    resaveInstanceTabSession();
     await a0TagController?.sync?.(saved.a0Tag);
     const sanitized = sanitizeDockerManagerState({
       portPreferences: saved.portPreferences,
@@ -4730,12 +4800,14 @@ ipcMain.handle('docker-manager:setSettings', async (_event, body) => {
       instanceDefaults: sanitized.instanceDefaults,
       hostAccess: publicHostAccessSettings(saved.hostAccess),
       a0Tag: publicA0TagState(saved.a0Tag),
+      restoreInstanceTabs: saved.restoreInstanceTabs !== false,
       saved: {
         portPreferences: saved.saved?.portPreferences === true,
         storagePreferences: saved.saved?.storagePreferences === true,
         instanceDefaults: saved.saved?.instanceDefaults === true,
         hostAccess: saved.saved?.hostAccess === true,
-        a0Tag: saved.saved?.a0Tag === true
+        a0Tag: saved.saved?.a0Tag === true,
+        restoreInstanceTabs: saved.saved?.restoreInstanceTabs === true
       }
     };
   } catch (error) {
@@ -5985,6 +6057,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
+  // Windows closing on the way out must not be saved as closed tabs.
+  instanceTabSessionPhase = 'closed';
   a0TagController?.dispose?.();
   if (hostGatewayQuitPending) return;
   hostGatewaySupervisor.stopAll('app_quit');

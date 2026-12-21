@@ -2,7 +2,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { app, safeStorage } = require('electron');
-const { normalizeInstanceColor, normalizeInstanceIcon } = require('../instance_tabs');
+const { normalizeInstanceColor, normalizeInstanceIcon, normalizeTabSession } = require('../instance_tabs');
 const {
   hostAccessInstanceKey,
   normalizeHostAccessDefaults,
@@ -325,6 +325,28 @@ async function readA0TagSettings() {
   return normalizeA0TagSettings(state?.a0Tag);
 }
 
+// The Settings switch for reopening tabs at launch. On unless explicitly turned off.
+async function readRestoreInstanceTabs() {
+  const state = await readJson(stateFile(), {});
+  return state?.restoreInstanceTabs !== false;
+}
+
+// While the switch is off no tab session is read or kept.
+async function readInstanceTabSession() {
+  const state = await readJson(stateFile(), {});
+  return state?.restoreInstanceTabs === false ? [] : normalizeTabSession(state?.instanceTabSession);
+}
+
+async function writeInstanceTabSession(value) {
+  if (!(await readRestoreInstanceTabs())) return [];
+  let instanceTabSession = [];
+  await writeJson(stateFile(), (state) => {
+    instanceTabSession = state?.restoreInstanceTabs === false ? [] : normalizeTabSession(value);
+    return { ...state, instanceTabSession, updatedAt: new Date().toISOString() };
+  });
+  return instanceTabSession;
+}
+
 async function readHostAccessSettings() {
   const state = await readJson(stateFile(), {});
   const settings = normalizeHostAccessSettings(state?.hostAccess);
@@ -393,28 +415,36 @@ async function writeSettings(value = {}) {
   const candidateA0Tag = hasA0Tag ? normalizeA0TagSettings(source.a0Tag) : currentA0Tag;
   const a0TagSaved = !candidateA0Tag.enabled || Boolean(candidateA0Tag.instanceKey && candidateA0Tag.defaultProfile);
   const a0Tag = a0TagSaved ? candidateA0Tag : currentA0Tag;
+  const restoreInstanceTabs = typeof source.restoreInstanceTabs === 'boolean'
+    ? source.restoreInstanceTabs
+    : state?.restoreInstanceTabs !== false;
 
-  await writeJson(stateFile(), {
-    ...state,
+  // Merged into the latest state so a tab session saved meanwhile is not reverted.
+  await writeJson(stateFile(), (latest) => ({
+    ...latest,
     ...(portPreferencesSaved ? { portPreferences } : {}),
     storagePreferences,
     instanceDefaults,
     hostAccess,
     ...(a0TagSaved ? { a0Tag } : {}),
+    restoreInstanceTabs,
+    ...(restoreInstanceTabs ? {} : { instanceTabSession: [] }),
     updatedAt: new Date().toISOString()
-  });
+  }));
   return {
     portPreferences,
     storagePreferences,
     instanceDefaults,
     hostAccess,
     a0Tag,
+    restoreInstanceTabs,
     saved: {
       portPreferences: portPreferencesSaved,
       storagePreferences: true,
       instanceDefaults: true,
       hostAccess: true,
-      a0Tag: a0TagSaved
+      a0Tag: a0TagSaved,
+      restoreInstanceTabs: true
     }
   };
 }
@@ -1098,6 +1128,11 @@ module.exports = {
   DEFAULT_A0_TAG_SETTINGS,
   normalizeA0TagSettings,
   readA0TagSettings,
+
+  // Open Instance tabs
+  readRestoreInstanceTabs,
+  readInstanceTabSession,
+  writeInstanceTabSession,
 
   // Instance defaults
   readInstanceDefaults,

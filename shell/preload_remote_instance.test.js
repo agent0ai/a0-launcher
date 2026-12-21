@@ -53,3 +53,21 @@ test('updateRemoteInstance forwards only the fields it was given', async () => {
     { id: 'remote_1' }
   ]);
 });
+
+// The same rule for Settings: content without the Startup switch sends no choice,
+// and the shell then keeps the saved one.
+test('saveSettings forwards Reopen tabs at launch only as a boolean', async () => {
+  const api = exposed.dockerManagerAPI;
+  invocations.length = 0;
+  await api.saveSettings({ restoreInstanceTabs: false });
+  await api.saveSettings({ restoreInstanceTabs: true });
+  await api.saveSettings({});
+  await api.saveSettings({ restoreInstanceTabs: 'false' });
+  await api.saveSettings({ restoreInstanceTabs: null });
+  await api.saveSettings(null);
+
+  assert.ok(invocations.every(({ channel }) => channel === 'docker-manager:setSettings'));
+  assert.deepEqual(invocations.map(({ body }) => body.restoreInstanceTabs), [false, true, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(invocations.map(({ body }) => 'restoreInstanceTabs' in body), [true, true, false, false, false, false]);
+  assert.deepEqual(invocations[2].body.a0Tag, { version: 1, enabled: false, instanceKey: '', defaultProfile: '' });
+});

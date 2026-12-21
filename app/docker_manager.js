@@ -241,6 +241,7 @@ function snapshot() {
     instanceDefaults: normalizeInstanceDefaults(store.instanceDefaults),
     hostAccess: store.hostAccess || null,
     a0Tag: store.a0Tag || null,
+    restoreInstanceTabs: store.restoreInstanceTabs ?? null,
     cli: store.cli || { installed: false, installing: false, command: "" },
     retentionPolicy: store.retentionPolicy || null,
     instanceTabs: store.instanceTabs || { tabs: [], activeTabId: "" }
@@ -626,6 +627,7 @@ async function refresh(options = {}) {
       store.instanceDefaults = state?.instanceDefaults || null;
       store.hostAccess = state?.hostAccess || null;
       store.a0Tag = state?.a0Tag || null;
+      store.restoreInstanceTabs = state?.restoreInstanceTabs ?? null;
       store.cli = state?.cli || { installed: false, installing: false, command: "" };
       store.retentionPolicy = state?.retentionPolicy || null;
       if (!store.error) setBanner("", "");
@@ -1149,13 +1151,15 @@ async function saveSettings(settings = {}) {
     store.instanceDefaults = normalizeInstanceDefaults(result?.instanceDefaults || store.instanceDefaults);
     store.hostAccess = result?.hostAccess || store.hostAccess;
     store.a0Tag = result?.a0Tag || store.a0Tag;
+    if (typeof result?.restoreInstanceTabs === "boolean") store.restoreInstanceTabs = result.restoreInstanceTabs;
     emitState();
     return {
       portPreferences: result?.saved?.portPreferences === true,
       storagePreferences: result?.saved?.storagePreferences === true,
       instanceDefaults: result?.saved?.instanceDefaults === true,
       hostAccess: result?.saved?.hostAccess === true,
-      a0Tag: result?.saved?.a0Tag === true
+      a0Tag: result?.saved?.a0Tag === true,
+      restoreInstanceTabs: result?.saved?.restoreInstanceTabs === true
     };
   } catch (error) {
     setBanner("error", error?.message || "Unable to save Settings");
@@ -2192,6 +2196,7 @@ function initSubscriptions() {
         store.instanceDefaults = state?.instanceDefaults || null;
         store.hostAccess = state?.hostAccess || null;
         store.a0Tag = state?.a0Tag || null;
+        store.restoreInstanceTabs = state?.restoreInstanceTabs ?? null;
         store.cli = state?.cli || { installed: false, installing: false, command: "" };
         store.retentionPolicy = state?.retentionPolicy || null;
         emitState();

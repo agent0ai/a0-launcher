@@ -21,7 +21,7 @@ import {
 import { byId, compactText } from "../component-utils.js";
 
 const SETTINGS_TAB_KEY = "dm-settings-active-tab";
-const SETTINGS_TABS = ["ports", "workspace", "defaults", "a0-tag"];
+const SETTINGS_TABS = ["ports", "workspace", "defaults", "a0-tag", "startup"];
 const HOST_ACCESS_SCOPE_KEYS = ["files", "file_write", "code_execution", "browser", "computer_use"];
 let settingsSaveInProgress = false;
 let syncHostAccessDefaults = null;
@@ -70,7 +70,7 @@ function bindSettingsTabs() {
   const buttons = Array.from(document.querySelectorAll(".dm-settings-tab"));
   if (!buttons.length) return;
 
-  buttons.forEach((button, index) => {
+  buttons.forEach((button) => {
     if (button.dataset.dmTabBound) return;
     button.dataset.dmTabBound = "1";
     button.addEventListener("click", () => applySettingsTab(button.dataset.settingsTab));
@@ -78,8 +78,9 @@ function bindSettingsTabs() {
       const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (!step) return;
       event.preventDefault();
-      const nextIndex = (index + step + buttons.length) % buttons.length;
-      applySettingsTab(buttons[nextIndex]?.dataset.settingsTab, { focus: true });
+      const visible = buttons.filter((item) => !item.hidden);
+      const nextIndex = (visible.indexOf(button) + step + visible.length) % visible.length;
+      applySettingsTab(visible[nextIndex]?.dataset.settingsTab, { focus: true });
     });
   });
 
@@ -111,6 +112,11 @@ function currentA0Tag(state) {
     instanceKey: String(config.instanceKey || ""),
     defaultProfile: String(config.defaultProfile || "")
   };
+}
+
+// The Startup switch, or null on a shell that reports no tab restore setting.
+function restoreTabsInput(state = window.__dmLastState) {
+  return typeof state?.restoreInstanceTabs === "boolean" ? byId("restoreInstanceTabs") : null;
 }
 
 function a0TagInstances(state = {}) {
@@ -355,6 +361,7 @@ async function saveAllSettings() {
   const instanceDefaults = readInstanceDefaultsFromForm(document, "settings");
   const hostAccessDefaults = readHostAccessDefaults();
   const a0Tag = readA0TagSettings();
+  const restoreTabs = restoreTabsInput();
   const envResult = buildInstanceEnvText(instanceDefaults);
 
   settingsSaveInProgress = true;
@@ -367,6 +374,7 @@ async function saveAllSettings() {
     let hostAccessOk = false;
     let defaultsOk = false;
     let a0TagOk = false;
+    let restoreTabsOk = !restoreTabs;
 
     if (envResult.ok && typeof actions.saveSettings === "function") {
       const saved = await actions.saveSettings({
@@ -377,13 +385,15 @@ async function saveAllSettings() {
           onboardingComplete: true,
           defaults: hostAccessDefaults
         },
-        a0Tag
+        a0Tag,
+        ...(restoreTabs ? { restoreInstanceTabs: restoreTabs.checked === true } : {})
       });
       portsOk = saved?.portPreferences === true;
       storageOk = saved?.storagePreferences === true;
       hostAccessOk = saved?.hostAccess === true;
       defaultsOk = saved?.instanceDefaults === true;
       a0TagOk = saved?.a0Tag === true;
+      restoreTabsOk = restoreTabsOk || saved?.restoreInstanceTabs === true;
     } else {
       portsOk = (await actions.setPortPreferences?.(portPreferences, { quiet: true })) === true;
       storageOk = Boolean(await actions.setStoragePreferences?.(storagePreferences, { quiet: true }));
@@ -408,7 +418,9 @@ async function saveAllSettings() {
       }
     }
 
-    if (portsOk && storageOk && hostAccessOk && defaultsOk && a0TagOk) {
+    if (restoreTabs && restoreTabsOk) delete restoreTabs.dataset.dirty;
+
+    if (portsOk && storageOk && hostAccessOk && defaultsOk && a0TagOk && restoreTabsOk) {
       window.toastFrontendSuccess?.("Settings saved.", "Agent Zero");
     } else {
       window.toastFrontendWarning?.("Some settings could not be saved.", "Agent Zero");
@@ -447,6 +459,10 @@ function populateFromState(state) {
   syncStoragePreferenceFields();
   populateHostAccessFields(state);
   populateA0TagFields(state);
+  const restoreTabs = restoreTabsInput(state);
+  const startupTab = byId("settingsTabStartup");
+  if (startupTab) startupTab.hidden = !restoreTabs;
+  if (restoreTabs && !restoreTabs.dataset.dirty) restoreTabs.checked = state.restoreInstanceTabs;
   applyInstanceDefaultsToForm(document, "settings", instanceDefaults, { respectDirty: true });
   if (currentA0Tag(state).instanceKey && state?.a0Tag?.status === "ready") void loadA0TagProfiles();
 }
@@ -472,6 +488,12 @@ function bindActions() {
     sshInput.addEventListener("input", () => { sshInput.dataset.dirty = "1"; });
   }
   bindInstanceDefaultDirtyTracking(document, "settings");
+
+  const restoreTabs = byId("restoreInstanceTabs");
+  if (restoreTabs && !restoreTabs.dataset.bound) {
+    restoreTabs.dataset.bound = "1";
+    restoreTabs.addEventListener("change", () => { restoreTabs.dataset.dirty = "1"; });
+  }
 
   for (const input of [a0TagEnabled, a0TagInstance, a0TagProfile]) {
     if (!input || input.dataset.bound) continue;

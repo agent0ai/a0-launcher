@@ -26,7 +26,7 @@ This scope owns:
 - `official-versions/`: Version cards, activation dialog, saved Instance defaults, port/env overrides, data-loss acknowledgement, and run/switch actions.
 - `local-testing/`: local containers, per-instance action menus, rename, Colour/Icon selection, launcher-saved credential controls for local and saved remote Instances, clone/log inspection controls, remote instance CRUD, and instance opening.
 - `advanced/`: tabbed Dockerfile/Compose project workspace, subordinate custom image runner, diagnostics, and storage-volume maintenance.
-- `settings/`: port, workspace, Host access, and saved Instance provider/model defaults.
+- `settings/`: port, workspace, Host access, saved Instance provider/model defaults, A0 Tag, and Startup.
 - `instance-tabs/`: browser-style attached and detached tab chrome, Launcher tab, drag ordering and drag-out detach, per-Instance Host access buttons, navigation and window actions, empty state, and viewport bounds reporting for shell-owned Agent Zero views.
 
 ## Local Contracts
@@ -87,6 +87,7 @@ This scope owns:
 - Storage UI must say `Storage volumes` when referring to Docker volumes. Workspace storage preferences belong in Settings, not the Advanced storage tab. Copy should distinguish workspace directories from Docker named volumes. Host directory mapping should make clear whether the selected folder is a parent for per-Instance workspaces or the exact folder mounted at `/a0/usr`.
 - Settings owns persistence for preferred UI/SSH ports and Instance provider/model defaults plus workspace storage and Host access defaults. The Instance defaults tab must expose the same master state, five permissions, and fallback folder used by Create Instance, preserve hidden browser-profile state, and save them through the page's single Save action. Do not scatter persistent default controls into install or instance cards except for the first-pull defaults prompt. Its single visible save action should persist every Settings sub-tab, including edited fields in inactive panels. Save them through one combined Settings intent and state-file write, preserve per-section success and dirty state when port validation fails, and finish from the returned state without unrelated Docker, release, or registry discovery.
 - Settings also owns the default-off A0 Tag section: one exact saved Instance, one live profile key, the fixed shortcut display, and bounded lease status. It inherits the selected Instance gateway permissions rather than rendering a second permission matrix. Copy should explain that valid inline tags replace safely while the same shortcut opens the shell-owned command palette in apps without a safe editable range. Save it with every other Settings panel through the same combined intent, including edits made while its panel is inactive.
+- Settings > Startup owns the `Reopen tabs at launch` switch, saved with the other Settings as the boolean `restoreInstanceTabs`. It follows the state snapshot, keeps an unsaved edit across state refreshes, and is hidden, with nothing sent, when the shell reports no such setting, so newer content stays usable on an older Launcher executable.
 - `Open UI` opens local and remote instances in a launcher tab by default. Reopening the same target focuses the existing tab. Detach moves the existing page view below the same Launcher header in a standalone secure Electron window without stopping the instance or its live Host access lease; reattach moves it back without reload, and closing that window ends the lease.
 - A newly opened attached or detached Instance tab shows centered loading feedback until its first page load finishes; its loading icon rotates while the tab is loading. Order the controls Back, Reload, and Return to Instance start in both headers so users can leave an upstream error page without closing the tab. Separate Detach or Reattach from navigation at the right edge. Enable Back only when the shell reports an eligible history entry.
 - Instance tab chrome keeps a Launcher tab as the first tab whenever any instance UI tab is open. Selecting Launcher clears the active shell-owned view and leaves the launcher surface usable below the tab strip. Dragging an attached tab label reorders attached tabs; releasing it outside the strip uses the existing shell-owned detach path. After the drag threshold, temporarily hide the active native view so it cannot intercept the gesture; restore its bounds on reorder or cancellation. Keep the real tab stationary during the gesture and show a floating tab copy plus an insertion marker. Connected instance tabs should display only the tab/instance name, not the URL, so short names stay compact in the tab strip.
@@ -111,6 +112,7 @@ After component changes, run:
 
 ```bash
 node --check app/docker_manager.js
+node --test app/components/docker-manager/settings/settings.test.mjs
 git diff --check
 ```
 

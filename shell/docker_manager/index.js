@@ -2214,13 +2214,14 @@ async function buildDerivedState(options = {}) {
   }
   const dockerAvailable = !!(env?.dockerAvailable || runtimeDiagnostics?.reachable);
 
-  const [retentionPolicy, portPreferences, storagePreferences, instanceDefaults, a0Tag, hostAccess, remoteInstances, remoteInstanceCredentials, localInstanceNames, localInstanceColors, localInstanceIcons, localInstanceCredentials, installabilityCache, releasesResult, localImages, rawContainers, freeBytes, remoteTags] =
+  const [retentionPolicy, portPreferences, storagePreferences, instanceDefaults, a0Tag, restoreInstanceTabs, hostAccess, remoteInstances, remoteInstanceCredentials, localInstanceNames, localInstanceColors, localInstanceIcons, localInstanceCredentials, installabilityCache, releasesResult, localImages, rawContainers, freeBytes, remoteTags] =
     await Promise.all([
       stateStore.readRetentionPolicy(),
       stateStore.readPortPreferences(),
       stateStore.readStoragePreferences(),
       stateStore.readInstanceDefaults(),
       stateStore.readA0TagSettings(),
+      stateStore.readRestoreInstanceTabs(),
       stateStore.readHostAccessSettings(),
       stateStore.readRemoteInstances(),
       stateStore.readRemoteInstanceCredentialsMetadata(),
@@ -2630,6 +2631,7 @@ async function buildDerivedState(options = {}) {
     storagePreferences,
     instanceDefaults,
     a0Tag,
+    restoreInstanceTabs,
     hostAccess,
     uiUrl,
     lastSyncedAt,
@@ -4225,6 +4227,14 @@ async function getA0TagSettings() {
   return await stateStore.readA0TagSettings();
 }
 
+async function getInstanceTabSession() {
+  return await stateStore.readInstanceTabSession();
+}
+
+async function setInstanceTabSession(session) {
+  return await stateStore.writeInstanceTabSession(session);
+}
+
 async function setHostAccessSettings(settings) {
   const hostAccess = await stateStore.writeHostAccessSettings(settings);
   publishCachedState({ hostAccess });
@@ -4239,6 +4249,7 @@ async function setSettings(settings) {
     storagePreferences: saved.storagePreferences,
     instanceDefaults: saved.instanceDefaults,
     a0Tag: saved.a0Tag,
+    restoreInstanceTabs: saved.restoreInstanceTabs,
     hostAccess: saved.hostAccess
   });
   return saved;
@@ -6430,6 +6441,8 @@ module.exports = {
   setInstanceDefaults,
   getHostAccessSettings,
   getA0TagSettings,
+  getInstanceTabSession,
+  setInstanceTabSession,
   setHostAccessSettings,
   setSettings,
   setInstanceHostAccess,

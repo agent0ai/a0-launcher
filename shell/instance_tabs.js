@@ -386,6 +386,66 @@ function reorderAttachedInstanceTabs(tabs, orderedIds) {
   return reordered;
 }
 
+const TAB_SESSION_LIMIT = 32;
+
+// The saved tab session: which Instances were open, in strip order.
+function normalizeTabSession(value) {
+  const session = [];
+  const seen = new Set();
+  for (const item of Array.isArray(value) ? value : []) {
+    const kind = item?.kind === 'remote' ? 'remote' : item?.kind === 'local' ? 'local' : '';
+    const id = typeof item?.id === 'string' ? item.id : '';
+    const key = `${kind}:${id}`;
+    if (!kind || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || seen.has(key)) continue;
+    seen.add(key);
+    const detached = item.detached === true;
+    const active = item.active === true && !detached && !session.some((entry) => entry.active);
+    session.push({ kind, id, ...(detached ? { detached } : {}), ...(active ? { active } : {}) });
+    if (session.length === TAB_SESSION_LIMIT) break;
+  }
+  return session;
+}
+
+function makeTabSession(tabs, activeTabId) {
+  const source = tabs instanceof Map ? Array.from(tabs.values()) : [];
+  return normalizeTabSession(source.map((tab) => ({
+    kind: tab?.kind,
+    id: tab?.kind === 'remote' ? tab?.instanceId : tab?.containerId,
+    detached: tab?.detached,
+    active: tab?.id === activeTabId
+  })));
+}
+
+// Open UI requests for a saved session, index-aligned with it. A local Instance
+// that is gone or not running yields null: restoring never starts a container.
+function tabSessionRequests(session, containers) {
+  const running = new Map();
+  for (const container of Array.isArray(containers) ? containers : []) {
+    if (container?.containerId && String(container.state || '').toLowerCase() === 'running') {
+      running.set(container.containerId, container);
+    }
+  }
+  return (Array.isArray(session) ? session : []).map((entry) => {
+    if (entry?.kind === 'remote') return { kind: 'remote', instanceId: entry.id };
+    const container = running.get(entry?.id);
+    if (!container) return null;
+    return {
+      kind: 'local',
+      containerId: container.containerId,
+      title: container.instanceName || container.containerName || container.containerId.slice(0, 12),
+      color: container.instanceColor || '',
+      icon: container.instanceIcon || ''
+    };
+  });
+}
+
+// Puts reopened tabs in their saved order; tabs outside the session follow in their current order.
+function orderTabsBySession(tabs, session) {
+  const rank = new Map(session.map((entry, index) => [`${entry.kind}:${entry.id}`, index]));
+  const position = (tab) => rank.get(tab?.key) ?? session.length;
+  return new Map([...tabs].sort(([, left], [, right]) => position(left) - position(right)));
+}
+
 function findInstanceTabByWebContents(tabs, webContents) {
   const source = tabs instanceof Map ? tabs.values() : [];
   for (const tab of source) {
@@ -498,6 +558,10 @@ module.exports = {
   instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
+  normalizeTabSession,
+  makeTabSession,
+  tabSessionRequests,
+  orderTabsBySession,
   findInstanceTabByWebContents,
   instanceContextMenuActions,
   reloadInstanceWebContents,

@@ -44,6 +44,8 @@ Also check WSL host-directory mounts, a container start/restart/stop, Launcher r
 
 - Local Open UI opens an attached tab; opening the same Instance focuses it.
 - Verify reload, reorder, detach, reattach, and closing a detached window without stopping the Instance.
+- Quit with several tabs open, one of them detached, then relaunch: the same tabs return in order with the same active tab, and a stopped Instance is skipped without being started.
+- Turn off Settings > Startup > Reopen tabs at launch, quit with tabs open, then relaunch: no tab returns. Turn it on again with tabs open, quit, and relaunch: those tabs return.
 - Repeat the tab checks on macOS before release.
 - Each relevant Instance menu offers Install A0 CLI while missing and Open A0 CLI once installed. There is no global CLI dock.
 - Verify local and saved remote CLI launches, working-folder selection, and cancellation. Remote targets remain shell-resolved by saved Instance ID.

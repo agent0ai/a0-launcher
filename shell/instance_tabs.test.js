@@ -26,6 +26,10 @@ const {
   instanceTabBackIndex,
   makeTabsSnapshot,
   reorderAttachedInstanceTabs,
+  normalizeTabSession,
+  makeTabSession,
+  tabSessionRequests,
+  orderTabsBySession,
   findInstanceTabByWebContents,
   instanceContextMenuActions,
   reloadInstanceWebContents,
@@ -500,6 +504,285 @@ test('reorderAttachedInstanceTabs applies exact attached order without moving de
   assert.deepEqual(Array.from(reordered.keys()), ['third', 'detached', 'first', 'second']);
   assert.equal(reorderAttachedInstanceTabs(tabs, ['first', 'first', 'third']), null);
   assert.equal(reorderAttachedInstanceTabs(tabs, ['first', 'missing', 'third']), null);
+});
+
+test('the tab session keeps strip order, the active tab, and detached state for identified Instances', () => {
+  const tabs = new Map([
+    ['t1', { id: 't1', kind: 'remote', instanceId: 'remote_1' }],
+    ['t2', { id: 't2', kind: 'local', containerId: 'abc123', detached: true }],
+    ['t3', { id: 't3', kind: 'local', containerId: '' }],
+    ['t4', { id: 't4', kind: 'local', containerId: 'def456' }]
+  ]);
+  const session = makeTabSession(tabs, 't4');
+  assert.deepEqual(session, [
+    { kind: 'remote', id: 'remote_1' },
+    { kind: 'local', id: 'abc123', detached: true },
+    { kind: 'local', id: 'def456', active: true }
+  ]);
+  assert.deepEqual(normalizeTabSession(JSON.parse(JSON.stringify(session))), session);
+  assert.deepEqual(makeTabSession(tabs, ''), session.map(({ active, ...entry }) => entry));
+  assert.deepEqual(normalizeTabSession([
+    { kind: 'local', id: 'abc123', active: true, detached: true },
+    { kind: 'local', id: 'abc123' },
+    { kind: 'other', id: 'x' },
+    { kind: 'local', id: '../etc' },
+    { kind: 'remote', id: 'r', active: true },
+    { kind: 'remote', id: 'r2', active: true },
+    null
+  ]), [
+    { kind: 'local', id: 'abc123', detached: true },
+    { kind: 'remote', id: 'r', active: true },
+    { kind: 'remote', id: 'r2' }
+  ]);
+  assert.deepEqual(normalizeTabSession('nope'), []);
+  assert.equal(normalizeTabSession(Array.from({ length: 50 }, (_, i) => ({ kind: 'local', id: `c${i}` }))).length, 32);
+});
+
+test('a saved tab session reopens only running local Instances and never starts one', () => {
+  const session = [
+    { kind: 'local', id: 'abc123' },
+    { kind: 'remote', id: 'remote_1' },
+    { kind: 'local', id: 'stopped1' },
+    { kind: 'local', id: 'gone' }
+  ];
+  const containers = [
+    { containerId: 'abc123', state: 'Running', containerName: 'a0-one', instanceName: 'One', instanceColor: 'green' },
+    { containerId: 'stopped1', state: 'exited', containerName: 'a0-two' }
+  ];
+  assert.deepEqual(tabSessionRequests(session, containers), [
+    { kind: 'local', containerId: 'abc123', title: 'One', color: 'green', icon: '' },
+    { kind: 'remote', instanceId: 'remote_1' },
+    null,
+    null
+  ]);
+  assert.deepEqual(tabSessionRequests(session, undefined), [null, { kind: 'remote', instanceId: 'remote_1' }, null, null]);
+});
+
+test('restoring the tab session reopens tabs in saved order and teardown never saves closed tabs', async () => {
+  const saved = [];
+  const context = vm.createContext({
+    console,
+    makeTabSession,
+    tabSessionRequests,
+    orderTabsBySession,
+    mainWindowMode: 'app',
+    instanceTabs: new Map([['mine', { id: 'mine', key: 'local:mine', kind: 'local', containerId: 'mine' }]]),
+    activeInstanceTabId: 'mine',
+    instanceTabSessionPhase: 'pending',
+    instanceTabSessionSaved: '',
+    dockerManager: {
+      getInstanceTabSession: async () => [
+        { kind: 'local', id: 'slow' },
+        { kind: 'local', id: 'stopped' },
+        { kind: 'remote', id: 'offline', active: true },
+        { kind: 'local', id: 'fast' },
+        { kind: 'remote', id: 'r1', detached: true }
+      ],
+      setInstanceTabSession: async (session) => { saved.push(session); }
+    },
+    resolveInstanceUiTarget: async (request) => {
+      if (request.containerId === 'slow') await new Promise((resolve) => setTimeout(resolve, 20));
+      return request;
+    },
+    openInstanceTab: (target) => {
+      const id = target.containerId || target.instanceId;
+      const selected = context.activeInstanceTabId;
+      context.instanceTabs.set(id, {
+        id, key: `${target.kind}:${id}`, kind: target.kind, containerId: target.containerId || '', instanceId: target.instanceId || ''
+      });
+      context.activeInstanceTabId = id;
+      return Promise.resolve().then(() => {
+        if (id !== 'offline') return { tabId: id };
+        context.instanceTabs.delete(id);
+        if (context.activeInstanceTabId === id) context.activeInstanceTabId = selected;
+        throw new Error('unreachable');
+      });
+    },
+    detachInstanceTab: async (id) => { context.instanceTabs.get(id).detached = true; },
+    applyActiveInstanceTabBounds: () => {},
+    sendInstanceTabsEvent: () => context.saveInstanceTabSession()
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf('function saveInstanceTabSession('),
+    source.indexOf('function updateOpenInstanceAppearance(')), context);
+
+  await context.restoreInstanceTabSession({
+    containers: ['slow', 'fast'].map((containerId) => ({ containerId, state: 'running' }))
+      .concat({ containerId: 'stopped', state: 'exited' })
+  });
+  assert.deepEqual(Array.from(context.instanceTabs.keys()), ['slow', 'fast', 'r1', 'mine']);
+  assert.equal(context.activeInstanceTabId, 'mine');
+  assert.equal(context.instanceTabSessionPhase, 'live');
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), [[
+    { kind: 'local', id: 'slow' },
+    { kind: 'local', id: 'fast' },
+    { kind: 'remote', id: 'r1', detached: true },
+    { kind: 'local', id: 'mine', active: true }
+  ]]);
+
+  await context.restoreInstanceTabSession({ containers: [] });
+  context.saveInstanceTabSession();
+  assert.equal(saved.length, 1);
+
+  // A Settings save writes the open tabs again even when nothing changed.
+  context.resaveInstanceTabSession();
+  assert.equal(saved.length, 2);
+  assert.deepEqual(saved[1], saved[0]);
+
+  context.instanceTabSessionPhase = 'closed';
+  context.instanceTabs.clear();
+  context.saveInstanceTabSession();
+  context.resaveInstanceTabSession();
+  assert.equal(saved.length, 2);
+});
+
+test('with Reopen tabs at launch off nothing reopens and tabs opened later are still offered to the store', async () => {
+  const saved = [];
+  const opened = [];
+  const context = vm.createContext({
+    console,
+    makeTabSession,
+    tabSessionRequests,
+    orderTabsBySession,
+    mainWindowMode: 'app',
+    instanceTabs: new Map(),
+    activeInstanceTabId: '',
+    instanceTabSessionPhase: 'pending',
+    instanceTabSessionSaved: '',
+    // The store answers with an empty session while the switch is off.
+    dockerManager: {
+      getInstanceTabSession: async () => [],
+      setInstanceTabSession: async (session) => { saved.push(session); }
+    },
+    resolveInstanceUiTarget: async (request) => { opened.push(request); return request; },
+    openInstanceTab: async (target) => { opened.push(target); return { tabId: 'x' }; },
+    detachInstanceTab: async () => {},
+    applyActiveInstanceTabBounds: () => {},
+    sendInstanceTabsEvent: () => context.saveInstanceTabSession()
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf('function saveInstanceTabSession('),
+    source.indexOf('function updateOpenInstanceAppearance(')), context);
+
+  // A Settings save before the first state must not write a half-known strip.
+  context.resaveInstanceTabSession();
+  await context.restoreInstanceTabSession({ containers: [{ containerId: 'abc', state: 'running' }] });
+  assert.deepEqual(opened, []);
+  assert.deepEqual(saved, []);
+  assert.equal(context.instanceTabSessionPhase, 'live');
+
+  context.instanceTabs.set('abc', { id: 'abc', key: 'local:abc', kind: 'local', containerId: 'abc' });
+  context.activeInstanceTabId = 'abc';
+  context.sendInstanceTabsEvent();
+  context.resaveInstanceTabSession();
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), Array(2).fill([{ kind: 'local', id: 'abc', active: true }]));
+});
+
+test('a failed read of the saved tabs still leaves the Launcher saving tab changes', async () => {
+  const saved = [];
+  const warnings = [];
+  const context = vm.createContext({
+    console: { warn: (...args) => warnings.push(args.join(' ')) },
+    makeTabSession,
+    tabSessionRequests,
+    orderTabsBySession,
+    mainWindowMode: 'splash',
+    instanceTabs: new Map([['abc', { id: 'abc', key: 'local:abc', kind: 'local', containerId: 'abc' }]]),
+    activeInstanceTabId: 'abc',
+    instanceTabSessionPhase: 'pending',
+    instanceTabSessionSaved: '',
+    dockerManager: {
+      getInstanceTabSession: async () => { throw new Error('unreadable state'); },
+      setInstanceTabSession: async (session) => { saved.push(session); throw new Error('disk full'); }
+    }
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf('function saveInstanceTabSession('),
+    source.indexOf('function updateOpenInstanceAppearance(')), context);
+
+  // Not while the splash or an update screen owns the window.
+  await context.restoreInstanceTabSession({ containers: [] });
+  assert.equal(context.instanceTabSessionPhase, 'pending');
+
+  context.mainWindowMode = 'app';
+  await context.restoreInstanceTabSession({ containers: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(context.instanceTabSessionPhase, 'live');
+  assert.equal(saved.length, 1);
+  assert.match(warnings.join('\n'), /unable to restore the open tabs unreadable state/);
+  assert.match(warnings.join('\n'), /unable to save the open tabs disk full/);
+});
+
+test('the Settings handler saves Reopen tabs at launch only as a boolean and then rewrites the open tabs', async () => {
+  const handlers = {};
+  const order = [];
+  const context = vm.createContext({
+    ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } },
+    isPlainObject: (value) => !!value && typeof value === 'object' && !Array.isArray(value),
+    instanceTabs: new Map(),
+    restartHostGatewayForTab: () => {},
+    a0TagController: null,
+    sanitizeDockerManagerState: (value) => value,
+    publicHostAccessSettings: (value) => value,
+    publicA0TagState: (value) => value,
+    resaveInstanceTabSession: () => order.push('resave'),
+    dockerManager: {
+      toErrorResponse: (error) => ({ error: true, code: error.code, message: error.message }),
+      setSettings: async (settings) => {
+        order.push(settings);
+        if (settings.portPreferences.ui === 1) throw Object.assign(new Error('busy'), { code: 'OPERATION_RUNNING' });
+        const restoreInstanceTabs = 'restoreInstanceTabs' in settings ? settings.restoreInstanceTabs : false;
+        return { ...settings, restoreInstanceTabs, saved: { restoreInstanceTabs: true } };
+      }
+    }
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  vm.runInContext(source.slice(source.indexOf("ipcMain.handle('docker-manager:setSettings'"),
+    source.indexOf("ipcMain.handle('docker-manager:getA0TagProfiles'")), context);
+  const save = handlers['docker-manager:setSettings'];
+
+  const off = await save({}, { restoreInstanceTabs: false });
+  assert.equal(order[0].restoreInstanceTabs, false);
+  assert.equal(order[1], 'resave');
+  assert.equal(off.restoreInstanceTabs, false);
+  assert.equal(off.saved.restoreInstanceTabs, true);
+
+  const on = await save({}, { restoreInstanceTabs: true });
+  assert.equal(order[2].restoreInstanceTabs, true);
+  assert.equal(on.restoreInstanceTabs, true);
+
+  // No choice, or a malformed one, never reaches the store; the saved choice comes back.
+  for (const body of [{}, { restoreInstanceTabs: 'false' }, { restoreInstanceTabs: 0 }, { restoreInstanceTabs: null }]) {
+    order.length = 0;
+    const kept = await save({}, body);
+    assert.equal('restoreInstanceTabs' in order[0], false);
+    assert.equal(kept.restoreInstanceTabs, false);
+  }
+
+  // A rejected save leaves the tab session untouched.
+  order.length = 0;
+  assert.equal((await save({}, { portPreferences: { ui: 1 }, restoreInstanceTabs: false })).code, 'OPERATION_RUNNING');
+  assert.equal((await save({}, null)).code, 'INVALID_INPUT');
+  assert.equal(order.includes('resave'), false);
+});
+
+test('renderer state always reports Reopen tabs at launch as a boolean, on unless saved off', () => {
+  const context = vm.createContext({
+    isPlainObject: (value) => !!value && typeof value === 'object' && !Array.isArray(value),
+    normalizeHostAccessSettings: () => ({ onboardingComplete: false, defaults: {}, instances: {} }),
+    normalizeA0TagConfig: (value) => value || {},
+    publicA0TagState: (value) => value,
+    getA0CliStatus: () => ({})
+  });
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  const start = source.indexOf('function sanitizeDockerManagerState(');
+  vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 3), context);
+
+  const reported = (state) => context.sanitizeDockerManagerState(state).restoreInstanceTabs;
+  assert.deepEqual(
+    [undefined, {}, { restoreInstanceTabs: true }, { restoreInstanceTabs: false }, { restoreInstanceTabs: 'no' }].map(reported),
+    [true, true, true, false, true]
+  );
 });
 
 test('Instance tab lookup recognizes embedded page and detached header WebContents', () => {

@@ -199,7 +199,9 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
         enabled: a0Tag.enabled === true,
         instanceKey: typeof a0Tag.instanceKey === 'string' ? a0Tag.instanceKey : '',
         defaultProfile: typeof a0Tag.defaultProfile === 'string' ? a0Tag.defaultProfile : ''
-      }
+      },
+      // Absent stays absent, so content without this switch never changes the saved choice.
+      ...(typeof value.restoreInstanceTabs === 'boolean' ? { restoreInstanceTabs: value.restoreInstanceTabs } : {})
     });
   },
   getA0TagProfiles: (instanceKey) => ipcRenderer.invoke('docker-manager:getA0TagProfiles', {

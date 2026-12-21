@@ -24,6 +24,10 @@
         <span class="material-symbols-outlined" aria-hidden="true">alternate_email</span>
         <span>A0 Tag</span>
       </button>
+      <button id="settingsTabStartup" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelStartup" data-settings-tab="startup">
+        <span class="material-symbols-outlined" aria-hidden="true">history</span>
+        <span>Startup</span>
+      </button>
     </div>
 
     <div class="dm-settings-tab-panels">
@@ -170,6 +174,25 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="settingsPanelStartup" class="dm-settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabStartup" data-settings-panel="startup" hidden>
+        <div class="dm-settings-panel-head">
+          <div>
+            <h3 class="dm-settings-title">Startup</h3>
+            <div class="sv-subtitle">What the Launcher opens when it starts</div>
+          </div>
+        </div>
+        <label class="dm-host-access-switch-line" for="restoreInstanceTabs">
+          <span>
+            <strong>Reopen tabs at launch</strong>
+            <small>Open the Instance tabs from your last session, in the same order. Stopped or unreachable Instances are skipped.</small>
+          </span>
+          <span class="dm-host-access-switch">
+            <input id="restoreInstanceTabs" type="checkbox" checked>
+            <span class="dm-host-access-toggler" aria-hidden="true"></span>
+          </span>
+        </label>
       </section>
     </div>
 

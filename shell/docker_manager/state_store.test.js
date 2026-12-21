@@ -123,7 +123,8 @@ test('Settings write preserves the previous port pair when duplicate ports are r
     storagePreferences: true,
     instanceDefaults: true,
     hostAccess: true,
-    a0Tag: true
+    a0Tag: true,
+    restoreInstanceTabs: true
   });
 
   const partial = await stateStore.writeSettings(settings({ ui: 6000, ssh: 6000 }, '/tmp/second'));
@@ -165,6 +166,87 @@ test('A0 Tag defaults off and an incomplete enabled section does not block other
   assert.equal(saved.saved.a0Tag, false);
   assert.equal(saved.storagePreferences.hostRoot, '/tmp/third');
   assert.equal(saved.a0Tag.defaultProfile, 'developer');
+});
+
+test('the tab session is kept only while Reopen tabs at launch is on', async () => {
+  const persisted = () => JSON.parse(fs.readFileSync(stateStore.stateFile(), 'utf8'));
+  const base = settings({ ui: 7100, ssh: 55022 }, '/tmp/tabs');
+  const tabs = [{ kind: 'local', id: 'abc123', active: true }, { kind: 'remote', id: 'remote_1', detached: true }];
+  fs.writeFileSync(stateStore.stateFile(), '{}');
+
+  // On by default, and Settings saved without the switch leave the choice alone.
+  assert.equal(await stateStore.readRestoreInstanceTabs(), true);
+  assert.deepEqual(await stateStore.readInstanceTabSession(), []);
+  assert.deepEqual(await stateStore.writeInstanceTabSession(tabs), tabs);
+  assert.equal((await stateStore.writeSettings(base)).restoreInstanceTabs, true);
+  assert.deepEqual(await stateStore.readInstanceTabSession(), tabs);
+
+  // Switching off forgets the saved tabs and refuses new ones.
+  const off = await stateStore.writeSettings({ ...base, restoreInstanceTabs: false });
+  assert.equal(off.restoreInstanceTabs, false);
+  assert.equal(off.saved.restoreInstanceTabs, true);
+  assert.equal(await stateStore.readRestoreInstanceTabs(), false);
+  assert.deepEqual(persisted().instanceTabSession, []);
+  const before = fs.readFileSync(stateStore.stateFile(), 'utf8');
+  assert.deepEqual(await stateStore.writeInstanceTabSession(tabs), []);
+  assert.equal(fs.readFileSync(stateStore.stateFile(), 'utf8'), before);
+  assert.equal((await stateStore.writeSettings(base)).restoreInstanceTabs, false);
+  assert.equal((await stateStore.writeSettings({ ...base, restoreInstanceTabs: 'yes' })).restoreInstanceTabs, false);
+
+  // A session left in the file while off, such as by an older Launcher, is not read.
+  fs.writeFileSync(stateStore.stateFile(), JSON.stringify({ ...persisted(), instanceTabSession: tabs }));
+  assert.deepEqual(await stateStore.readInstanceTabSession(), []);
+
+  // Switching on again starts from the tabs written next.
+  assert.equal((await stateStore.writeSettings({ ...base, restoreInstanceTabs: true })).restoreInstanceTabs, true);
+  assert.deepEqual(await stateStore.writeInstanceTabSession(tabs.slice(0, 1)), tabs.slice(0, 1));
+  assert.deepEqual(await stateStore.readInstanceTabSession(), tabs.slice(0, 1));
+  assert.equal(persisted().restoreInstanceTabs, true);
+});
+
+test('a stored tab session is cleaned on read and survives unrelated state writes', async () => {
+  const base = settings({ ui: 7200, ssh: 55022 }, '/tmp/tabs-race');
+  fs.writeFileSync(stateStore.stateFile(), JSON.stringify({
+    instanceTabSession: [
+      { kind: 'local', id: 'abc123', active: true, title: 'not kept', url: 'http://localhost:1/' },
+      { kind: 'local', id: 'abc123' },
+      { kind: 'vps', id: 'x' },
+      { kind: 'remote', id: '../etc' },
+      'junk'
+    ]
+  }));
+  assert.deepEqual(await stateStore.readInstanceTabSession(), [{ kind: 'local', id: 'abc123', active: true }]);
+  fs.writeFileSync(stateStore.stateFile(), JSON.stringify({ instanceTabSession: 'broken' }));
+  assert.deepEqual(await stateStore.readInstanceTabSession(), []);
+
+  // Settings read the state before writing; a tab change landing in between must survive.
+  const tabs = [{ kind: 'remote', id: 'remote_9', active: true }];
+  for (let round = 0; round < 20; round += 1) {
+    fs.writeFileSync(stateStore.stateFile(), '{}');
+    await Promise.all([stateStore.writeSettings(base), stateStore.writeInstanceTabSession(tabs)]);
+    assert.deepEqual(await stateStore.readInstanceTabSession(), tabs);
+    await Promise.all([stateStore.writeInstanceTabSession([]), stateStore.writeSettings(base)]);
+    assert.deepEqual(await stateStore.readInstanceTabSession(), []);
+  }
+
+  // Switching off while a tab change is on its way never leaves tabs in the file.
+  for (let round = 0; round < 20; round += 1) {
+    fs.writeFileSync(stateStore.stateFile(), '{}');
+    await Promise.all([
+      stateStore.writeSettings({ ...base, restoreInstanceTabs: false }),
+      stateStore.writeInstanceTabSession(tabs)
+    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(stateStore.stateFile(), 'utf8')).instanceTabSession, []);
+  }
+  fs.writeFileSync(stateStore.stateFile(), '{}');
+
+  // Other writers keep both the session and the choice.
+  await stateStore.writeInstanceTabSession(tabs);
+  await stateStore.writeHostAccessSettings({ onboardingComplete: true });
+  await stateStore.writeInstanceDefaults(base.instanceDefaults);
+  assert.deepEqual(await stateStore.readInstanceTabSession(), tabs);
+  assert.equal(await stateStore.readRestoreInstanceTabs(), true);
+  fs.writeFileSync(stateStore.stateFile(), '{}');
 });
 
 test('local and remote appearance retain uploaded images and explicit Globe, or reset to Favicon', async () => {

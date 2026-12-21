@@ -27,6 +27,8 @@ It is intentionally small at the shell boundary: renderer code expresses user in
 
 Tab switching follows the current order in the main window and excludes detached Instances.
 
+The Launcher reopens the tabs you had open when you quit, in the same order. An Instance that is stopped or unreachable at launch is skipped. Turn this off in **Settings > Startup**.
+
 Tabs use the Instance's favicon by default. Colour/Icon offers Favicon alongside the custom icons, including Globe; your saved custom choice takes precedence. Use **Upload image** to choose your own image or SVG, then **Save** to keep it as the Instance icon. The Launcher saves a copy, so you can move the source file. The first colour option, **Custom**, opens a colour picker alongside the presets.
 
 ## Runtime Model

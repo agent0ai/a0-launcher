@@ -13,6 +13,11 @@ function fakeElement(value = '') {
   };
 }
 
+const calls = [];
+const listeners = {};
+let savedExtra = {};
+let elements;
+
 function fakeDocument(elements) {
   return {
     createElement() { return fakeElement(); },
@@ -49,7 +54,7 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
       return selector === 'input' ? [hostConfigured, hostFolder, ...Object.values(hostScopes)] : [];
     }
   };
-  const elements = new Map([
+  elements = new Map([
     ['uiPortInput', fakeElement('7777')],
     ['sshPortInput', fakeElement('')],
     ['workspaceStorageMode', fakeElement('named_volume')],
@@ -63,13 +68,14 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
     ['a0TagInstance', fakeElement('local:abc123')],
     ['a0TagProfile', fakeElement('developer')],
     ['a0TagStatus', fakeElement()],
+    ['settingsTabStartup', fakeElement()],
+    ['restoreInstanceTabs', Object.assign(fakeElement(), { checked: true })],
     ['saveSettingsBtn', fakeElement()]
   ]);
   for (const id of ['uiPortInput', 'workspaceStorageMode', 'workspaceHostRoot', 'settingsHostAccessConfigured']) {
     elements.get(id).dataset.dirty = '1';
   }
 
-  const calls = [];
   globalThis.document = fakeDocument(elements);
   globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
   globalThis.window = {
@@ -105,7 +111,7 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
         profiles: [{ key: 'developer', label: 'Developer' }]
       }
     },
-    addEventListener() {},
+    addEventListener(type, listener) { listeners[type] = listener; },
     dockerManagerActions: {
       async saveSettings(payload) {
         calls.push(['settings', payload, elements.get('saveSettingsBtn').disabled]);
@@ -114,7 +120,8 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
           storagePreferences: true,
           hostAccess: true,
           instanceDefaults: true,
-          a0Tag: true
+          a0Tag: true,
+          ...savedExtra
         };
       }
     },
@@ -180,4 +187,69 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
   assert.equal(elements.get('workspaceStorageMode').dataset.dirty, undefined);
   assert.equal(elements.get('workspaceHostRoot').dataset.dirty, undefined);
   assert.equal(elements.get('settingsHostAccessConfigured').dataset.dirty, undefined);
+});
+
+// These run after the test above, which loads the component against the fake page.
+async function saveWithState(patch) {
+  const state = { ...globalThis.window.__dmLastState, ...patch };
+  globalThis.window.__dmLastState = state;
+  listeners['dm:state']({ detail: state });
+  calls.length = 0;
+  const { saveAllSettings } = await import('./settings.js');
+  await saveAllSettings();
+  return calls;
+}
+
+test('a shell without tab restore hides the Startup tab and saves the other Settings cleanly', async () => {
+  const saved = await saveWithState({});
+
+  assert.equal(elements.get('settingsTabStartup').hidden, true);
+  assert.equal('restoreInstanceTabs' in saved[0][1], false);
+  assert.deepEqual(saved.at(-1), ['success', { message: 'Settings saved.', title: 'Agent Zero' }]);
+});
+
+test('the Startup switch follows the saved choice, keeps an unsaved edit, and saves what it shows', async () => {
+  const input = elements.get('restoreInstanceTabs');
+  savedExtra = { restoreInstanceTabs: true };
+
+  let saved = await saveWithState({ restoreInstanceTabs: false });
+  assert.equal(elements.get('settingsTabStartup').hidden, false);
+  assert.equal(input.checked, false);
+  assert.equal(saved[0][1].restoreInstanceTabs, false);
+  assert.deepEqual(saved.at(-1), ['success', { message: 'Settings saved.', title: 'Agent Zero' }]);
+
+  saved = await saveWithState({ restoreInstanceTabs: true });
+  assert.equal(input.checked, true);
+  assert.equal(saved[0][1].restoreInstanceTabs, true);
+
+  // An edit the user has not saved yet survives a state refresh, then is sent and cleared.
+  input.checked = false;
+  input.dataset.dirty = '1';
+  saved = await saveWithState({ restoreInstanceTabs: true });
+  assert.equal(saved[0][1].restoreInstanceTabs, false);
+  assert.equal(input.dataset.dirty, undefined);
+});
+
+test('a Startup switch the shell did not save is reported and stays marked as unsaved', async () => {
+  const input = elements.get('restoreInstanceTabs');
+  savedExtra = {};
+  input.checked = false;
+  input.dataset.dirty = '1';
+
+  const saved = await saveWithState({ restoreInstanceTabs: true });
+  assert.deepEqual(saved.at(-1), ['warning', { message: 'Some settings could not be saved.', title: 'Agent Zero' }]);
+  assert.equal(input.dataset.dirty, '1');
+  assert.equal(input.checked, false);
+});
+
+test('the Startup tab and switch are part of the Settings page', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const script = await readFile(new URL('./settings.js', import.meta.url), 'utf8');
+
+  assert.match(html, /id="settingsTabStartup"[^>]*aria-controls="settingsPanelStartup"[^>]*data-settings-tab="startup"/);
+  assert.match(html, /id="settingsPanelStartup"[^>]*aria-labelledby="settingsTabStartup"[^>]*data-settings-panel="startup"[^>]*hidden/);
+  assert.match(html, /<label class="dm-host-access-switch-line" for="restoreInstanceTabs">/);
+  assert.match(html, /<input id="restoreInstanceTabs" type="checkbox" checked>/);
+  assert.match(script, /SETTINGS_TABS = \[[^\]]*"startup"\]/);
 });
