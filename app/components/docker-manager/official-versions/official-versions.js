@@ -91,23 +91,20 @@ function latestReleaseEntry(entries) {
   return releases.find((entry) => Array.isArray(entry.badges) && entry.badges.includes("latest")) || releases[0] || null;
 }
 
+// The date is about the image on the card: the one installed, or else the one to download.
 function displayDateForEntry(entry, entries = []) {
   if (!entry) return null;
-  if (isVisibleChannelEntry(entry)) {
-    if (entry.updatedAt) return { label: "Updated", value: entry.updatedAt };
+  if (entry.category === "local_build") return entry.builtAt ? { label: "Built", value: entry.builtAt } : null;
 
-    const releaseTag = entry.matchedReleaseTag || (isLatestEntry(entry) ? latestReleaseEntry(entries)?.tag : "");
-    if (releaseTag) {
-      const release = (Array.isArray(entries) ? entries : []).find((candidate) => candidate?.tag === releaseTag);
-      if (release?.publishedAt) return { label: "Released", value: release.publishedAt };
-    }
+  let value = entry.publishedAt;
+  if (!value && isVisibleChannelEntry(entry)) {
+    const installed = canRemoveEntry(entry);
+    const releaseTag = entry.matchedReleaseTag || (!installed && isLatestEntry(entry) ? latestReleaseEntry(entries)?.tag : "");
+    value = entry.builtAt
+      || (!installed && entry.updatedAt)
+      || entries.find((candidate) => candidate?.tag === releaseTag)?.publishedAt;
   }
-
-  if (entry.publishedAt) {
-    return { label: entry.imageRef ? "Created" : "Released", value: entry.publishedAt };
-  }
-
-  return null;
+  return value ? { label: "Released", value } : null;
 }
 
 function metaPartsForEntry(entry, entries = []) {
@@ -165,6 +162,9 @@ function buildInstallCatalogModel(entries) {
 
 function normalizeVersionEntries(state) {
   const versions = Array.isArray(state?.versions) ? state.versions : [];
+  const builtAt = new Map((Array.isArray(state?.images) ? state.images : [])
+    .filter((image) => image?.isBackendImage && image.createdAt > 0)
+    .map((image) => [image.tag, new Date(image.createdAt).toISOString()]));
   return versions.map((v) => ({
     tag: v?.id || "",
     title: v?.displayVersion || v?.id || "unknown",
@@ -181,7 +181,8 @@ function normalizeVersionEntries(state) {
     publishedReleaseTag: v?.publishedReleaseTag || "",
     digestHint: v?.digestHint || "",
     differsFromPublished: !!v?.differsFromPublished,
-    updatedAt: v?.updatedAt || null
+    updatedAt: v?.updatedAt || null,
+    builtAt: builtAt.get(v?.id) || null
   })).filter((entry) => entry.tag);
 }
 
@@ -197,11 +198,7 @@ function statusForEntry(entry) {
     return { className: "status-installed", label: "Working" };
   }
 
-  if (entry.availability === "update_available" || entry.differsFromPublished) {
-    return { className: "status-update", label: "Update available" };
-  }
-
-  if (entry.availability === "installed") {
+  if (isInstalledEntry(entry)) {
     return { className: "status-installed", label: "Installed" };
   }
 

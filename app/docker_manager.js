@@ -278,22 +278,27 @@ function backgroundProgressToastTone(progress = {}) {
   return "info";
 }
 
+// Fetching a newer image is a download: only an Instance updates, and it does so itself.
+function imageOperationWord(type) {
+  return type === "update" ? "Download" : "Install";
+}
+
 function backgroundProgressToastTitle(progress = {}) {
   const status = typeof progress?.status === "string" ? progress.status : "";
   const tag = cleanDialogText(progress?.targetTag);
-  const suffix = tag ? ` ${tag}` : "";
-  const isUpdate = cleanDialogText(progress?.type) === "update";
-  if (status === "failed") return isUpdate ? "Update failed" : "Install failed";
-  if (status === "completed") return isUpdate ? "Update complete" : "Install complete";
-  if (status === "canceled") return isUpdate ? "Update canceled" : "Install canceled";
-  return `${isUpdate ? "Updating" : "Installing"}${suffix}`;
+  const suffix = tag ? ` ${tag.replace(/^v(?=\d)/, "")}` : "";
+  const word = imageOperationWord(progress?.type);
+  if (status === "failed") return `${word} failed`;
+  if (status === "completed") return `${word} complete`;
+  if (status === "canceled") return `${word} canceled`;
+  return `${word}ing Agent Zero${suffix}`;
 }
 
 function backgroundProgressPhase(progress = {}) {
   const status = typeof progress?.status === "string" ? progress.status : "";
-  const isUpdate = cleanDialogText(progress?.type) === "update";
-  if (status === "failed") return cleanDialogText(progress?.error, isUpdate ? "Update failed" : "Install failed");
-  if (status === "completed") return isUpdate ? "Updated" : "Installed";
+  const word = imageOperationWord(progress?.type);
+  if (status === "failed") return cleanDialogText(progress?.error, `${word} failed`);
+  if (status === "completed") return `${word}ed`;
   if (status === "canceled") return cleanDialogText(progress?.error, "Canceled");
   return cleanDialogText(progress?.phase || progress?.message || progress?.detail, "Working...");
 }
@@ -930,7 +935,7 @@ async function installOrSync(tag, options = {}) {
   if (!api || typeof api.installOrSync !== "function") return;
   const payload = options && typeof options === "object" ? options : {};
   return runDockerOperation(
-    payload.operationType === "update" ? "Update" : "Install",
+    imageOperationWord(payload.operationType),
     () => api.installOrSync(tag, payload),
     payload.operationType === "update" ? "" : "Install requested."
   );

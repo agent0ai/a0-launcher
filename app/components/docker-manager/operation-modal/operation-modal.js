@@ -30,7 +30,7 @@ function operationHeadline(progress = null) {
   if (type === "install" && status === "completed") return "Finish Agent Zero Setup";
   const labels = {
     install: { running: "Installing Agent Zero", failed: "Install failed", canceled: "Install canceled" },
-    update: { running: "Updating Agent Zero", failed: "Update failed", canceled: "Update canceled" },
+    update: { running: "Downloading Agent Zero", failed: "Download failed", canceled: "Download canceled" },
     activate: { running: "Running Agent Zero", failed: "Run failed", canceled: "Run canceled" },
     rollback: { running: "Rolling back Agent Zero", failed: "Rollback failed", canceled: "Rollback canceled" },
     start: { running: "Starting Agent Zero", failed: "Start failed", canceled: "Start canceled" },

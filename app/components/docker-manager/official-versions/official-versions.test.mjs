@@ -63,22 +63,13 @@ test('update-ready version entries expose only Run', () => {
   assert.equal(actions[0].className, 'button confirm');
 });
 
-test('update-ready version entries always show a status word', () => {
-  assert.deepEqual(statusForEntry({
-    tag: 'ready',
-    availability: 'update_available'
-  }), {
-    className: 'status-update',
-    label: 'Update available'
-  });
-
-  assert.deepEqual(statusForEntry({
-    tag: 'latest',
-    availability: 'installed'
-  }), {
-    className: 'status-installed',
-    label: 'Installed'
-  });
+test('a version on this computer is Installed, even when a newer image is published', () => {
+  for (const entry of [
+    { availability: 'installed' },
+    { availability: 'installed', differsFromPublished: true },
+    { availability: 'update_available' }
+  ]) assert.deepEqual(statusForEntry({ tag: 'ready', ...entry }), { className: 'status-installed', label: 'Installed' });
+  assert.equal(statusForEntry({ tag: 'ready', availability: 'available' }).label, 'Available');
 });
 
 test('toast progress does not change the Version card render key', () => {
@@ -170,7 +161,7 @@ test('release match badge labels omit leading v', () => {
   assert.equal(releaseMatchBadgeLabel('ready'), 'ready');
 });
 
-test('channel version cards display update dates from channel metadata or matched releases', () => {
+test('channel version cards date the published image from channel metadata or matched releases', () => {
   const entries = [
     { tag: 'latest', title: 'latest', matchedReleaseTag: 'v2.0' },
     { tag: 'ready', title: 'ready', updatedAt: '2026-06-25T12:44:56.141Z' },
@@ -182,13 +173,31 @@ test('channel version cards display update dates from channel metadata or matche
     value: '2026-06-24T12:00:00Z'
   });
   assert.deepEqual(displayDateForEntry(entries[1], entries), {
-    label: 'Updated',
+    label: 'Released',
     value: '2026-06-25T12:44:56.141Z'
   });
   assert.deepEqual(displayDateForEntry(entries[2], entries), {
     label: 'Released',
     value: '2026-06-24T12:00:00Z'
   });
+});
+
+test('an installed image shows its own date, never that of a newer one', () => {
+  const installedAt = Date.parse('2026-12-12T18:11:26Z');
+  const channel = { displayVersion: 'v3', availability: 'installed', differsFromPublished: true, updatedAt: '2026-12-25T18:15:34Z' };
+  const [v3, build, latest] = normalizeVersionEntries({
+    versions: [{ id: 'v3', ...channel }, { id: 'my-build', category: 'local_build', availability: 'installed' }, { id: 'latest', ...channel }],
+    images: [
+      { tag: 'v3', createdAt: installedAt, isBackendImage: true },
+      { tag: 'my-build', createdAt: installedAt, isBackendImage: true },
+      { tag: 'latest', createdAt: installedAt, isBackendImage: false }
+    ]
+  });
+  const value = new Date(installedAt).toISOString();
+  assert.deepEqual(displayDateForEntry(v3), { label: 'Released', value });
+  assert.deepEqual(displayDateForEntry(build), { label: 'Built', value });
+  assert.equal(displayDateForEntry(latest), null, 'an unknown date stays out, and another image named latest does not lend its own');
+  assert.equal(displayDateForEntry({ ...v3, builtAt: null, availability: 'installing' }).value, channel.updatedAt, 'a first download shows what is coming');
 });
 
 test('channel version card meta keeps only date and size', () => {
@@ -205,7 +214,7 @@ test('channel version card meta keeps only date and size', () => {
   ];
 
   assert.deepEqual(metaPartsForEntry(entries[0], entries), [
-    `Updated ${new Date(updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`,
+    `Released ${new Date(updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`,
     '11.5 GB'
   ]);
 });

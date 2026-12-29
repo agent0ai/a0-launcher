@@ -4849,7 +4849,7 @@ async function installOrSync(tag, options = {}) {
     let docker;
     try {
       updateOperationProgress({
-        message: operationType === 'update' ? 'Checking for updates' : 'Checking availability',
+        message: operationType === 'update' ? 'Checking for a newer image' : 'Checking availability',
         progress: null
       });
 
@@ -4927,7 +4927,7 @@ async function installOrSync(tag, options = {}) {
         (error && typeof error === 'object' && error.code === 'NOT_YET_AVAILABLE'
           ? 'This version is not available yet. Please try again later.'
           : '') ||
-        (operationType === 'update' ? 'Update failed' : 'Install failed');
+        (operationType === 'update' ? 'Download failed' : 'Install failed');
       finishOperation('failed', message, error?.code || null);
     } finally {
       _abortControllers.delete(opId);

@@ -233,6 +233,8 @@ test('running post-onboarding install can download in the background', () => {
 
   const model = normalizedOperationDialog(state);
   assert.equal(model.headline, 'Installing Agent Zero');
+  const newerImage = (status) => normalizedOperationDialog({ ...state, progress: { ...state.progress, type: 'update', status } }).headline;
+  assert.deepEqual(['running', 'failed', 'canceled'].map(newerImage), ['Downloading Agent Zero', 'Download failed', 'Download canceled']);
   assert.equal(model.primary?.label, 'Download in background');
   assert.equal(model.primary?.disabled, false);
   assert.equal(model.secondary?.label, 'Cancel download');

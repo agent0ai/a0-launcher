@@ -266,9 +266,8 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
           </select>
           <label id="activateChannelPullField" class="dm-checkbox-line dm-channel-pull-field hidden">
             <input id="activatePullChannel" type="checkbox">
-            <span id="activatePullChannelLabel">Check for updates before creating</span>
+            <span>Download a newer image first, if there is one</span>
           </label>
-          <div id="activateChannelPullHint" class="dm-field-hint hidden"></div>
         </div>
   ` : "";
 
@@ -365,8 +364,6 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
   const versionInput = dialog.querySelector("#activateInstanceVersion");
   const channelPullField = dialog.querySelector("#activateChannelPullField");
   const channelPullInput = dialog.querySelector("#activatePullChannel");
-  const channelPullLabel = dialog.querySelector("#activatePullChannelLabel");
-  const channelPullHint = dialog.querySelector("#activateChannelPullHint");
   const nameInput = dialog.querySelector("#activateInstanceName");
   const portInput = dialog.querySelector("#activatePortMappings");
   const storageModeInput = dialog.querySelector("#activateStorageMode");
@@ -451,18 +448,11 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
     const isChannel = isChannelVersionChoice(choice);
     const needsDownload = isChannel && !isInstalledRunEntry(choice);
     if (channelPullField) channelPullField.classList.toggle("hidden", !isChannel || needsDownload);
-    if (channelPullHint) channelPullHint.classList.toggle("hidden", !isChannel);
     const submit = form?.querySelector('[type="submit"]');
     if (submit) submit.textContent = needsDownload ? "Download & create" : submitLabel;
     if (!isChannel) {
       lastChannelPullTag = "";
       return;
-    }
-    if (channelPullLabel) channelPullLabel.textContent = `Check for updates to ${tag} before creating`;
-    if (channelPullHint) {
-      channelPullHint.textContent = isInstalledRunEntry(choice)
-        ? "Turn off to use the version already downloaded."
-        : "Agent Zero will download before this Instance is created.";
     }
     if (channelPullInput && lastChannelPullTag !== tag) {
       channelPullInput.checked = channelPullDefault(choice);

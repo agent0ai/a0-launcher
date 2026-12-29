@@ -168,6 +168,12 @@ test('advanced options are collapsed by default', async () => {
   assert.doesNotMatch(source, /<details class="dm-advanced" open>/);
 });
 
+test('fetching a newer image for a new Instance is called a download, never an update', async () => {
+  const source = await readFile(new URL('./run-instance-dialog.js', import.meta.url), 'utf8');
+  assert.match(source, /<span>Download a newer image first, if there is one<\/span>/);
+  assert.doesNotMatch(source, /[>`"]Updat(?:e|ing)\b/);
+});
+
 test('local Instance setup inherits Host access defaults and hides its options while off', async () => {
   const source = await readFile(new URL('./run-instance-dialog.js', import.meta.url), 'utf8');
   assert.match(source, /"Allow this Instance to use this computer"/);

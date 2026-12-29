@@ -110,6 +110,7 @@ Product language:
 - Say `Instances`, not `Sessions`, for running or retained containers.
 - Remote Instances are a first-run path, not an advanced fallback. Do not force local Docker setup or an image pull before a user can add a remote Agent Zero URL.
 - Say `Storage volumes`, not just `Storage`, when referring to Docker volumes.
+- Say `update` only for an Instance, which Agent Zero's own self-updater updates from inside. An image is installed, downloaded, run, or removed, and neither Versions nor its sidebar entry announces updates. Moving to another major version means installing its image and restoring a backup into a new Instance.
 - Downloaded Versions may be removed from the Versions view, but image removal must be a non-forced Docker image delete so Docker refuses removal while any Instance still references the image.
 - Keep instance deletion separate from workspace deletion. Host workspace directories and named Docker volumes should survive container removal unless a user takes an explicit storage cleanup action.
 - Backup and Restore for local Instances operate on the Agent Zero workspace path `/a0/usr` and should use the same backup shape Agent Zero core uses.
