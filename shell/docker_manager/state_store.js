@@ -1145,6 +1145,10 @@ function normalizeTopologyLabel(value, fallback = '') {
   return label || fallback;
 }
 
+function normalizeTopologyPurpose(value) {
+  return String(value || '').replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 200);
+}
+
 function normalizeTopologyNodeRole(value) {
   const role = normalizeTopologyIdText(value, 40).toLowerCase();
   return TOPOLOGY_NODE_ROLE_SET.has(role) ? role : 'peer';
@@ -1202,27 +1206,6 @@ function normalizeTopologyConnection(value, source, target) {
   const networkId = normalizeTopologyIdText(input.networkId, 180);
   if (networkId) connection.networkId = networkId;
   if (Object.keys(aliases).length) connection.aliases = aliases;
-  if (Array.isArray(input.hints)) {
-    const hints = [];
-    for (const hintIn of input.hints) {
-      const hint = hintIn && typeof hintIn === 'object' && !Array.isArray(hintIn) ? hintIn : {};
-      const nodeId = normalizeTopologyNodeId(hint.nodeId);
-      const alias = normalizeTopologyIdText(hint.alias, 120)
-        .toLowerCase()
-        .replace(/[^a-z0-9_.-]+/g, '-')
-        .replace(/^-+/, '')
-        .replace(/-+$/, '');
-      if (!nodeId || !alias) continue;
-      const out = { nodeId, alias };
-      const internalUrl = normalizeTopologyIdText(hint.internalUrl, 240);
-      const a2aEndpoint = normalizeTopologyIdText(hint.a2aEndpoint, 240);
-      if (/^https?:\/\/[A-Za-z0-9_.-]+(?::[0-9]{1,5})?\//.test(internalUrl)) out.internalUrl = internalUrl;
-      if (/^https?:\/\/[A-Za-z0-9_.-]+(?::[0-9]{1,5})?\//.test(a2aEndpoint)) out.a2aEndpoint = a2aEndpoint;
-      hints.push(out);
-      if (hints.length >= 8) break;
-    }
-    if (hints.length) connection.hints = hints;
-  }
   if (typeof input.connectedAt === 'string') connection.connectedAt = input.connectedAt;
   return connection;
 }
@@ -1241,6 +1224,10 @@ function normalizeTopologyNode(value) {
   if (position) node.position = position;
   const label = normalizeTopologyLabel(input.label);
   if (label) node.label = label;
+  const purpose = normalizeTopologyPurpose(input.purpose);
+  if (purpose) node.purpose = purpose;
+  // The Launcher turned this Instance's A2A server on, so it may turn it off again.
+  if (input.a2aManaged === true) node.a2aManaged = true;
   return node;
 }
 

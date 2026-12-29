@@ -3,7 +3,6 @@ import { test } from 'node:test';
 
 import {
   activeTopologyNodeIdsFromTabs,
-  activityEventsFromLogs,
   edgeStatusLabel,
   graphElementsFromState,
   placeNodes,
@@ -57,9 +56,9 @@ test('graphElementsFromState maps topology nodes and edges to Cytoscape elements
 });
 
 test('edgeStatusLabel names connection states', () => {
-  assert.equal(edgeStatusLabel({ status: 'connected' }), 'Connected');
+  assert.equal(edgeStatusLabel({ status: 'connected' }), 'Delegates to');
   assert.equal(edgeStatusLabel({ status: 'missing_network' }), 'Network missing');
-  assert.equal(edgeStatusLabel({ mode: 'local_network' }), 'Ready');
+  assert.equal(edgeStatusLabel({ mode: 'local_network' }), 'Not connected');
 });
 
 test('nodes wear the colour of their Instance card', () => {
@@ -124,30 +123,4 @@ test('activeTopologyNodeIdsFromTabs maps open instance tabs to topology nodes', 
     { nodeId: 'local:abcdef', active: false, loading: true },
     { nodeId: 'remote:remote_1', active: true, loading: true }
   ]);
-});
-
-test('activityEventsFromLogs distills recent Agent Zero runtime activity', () => {
-  const events = activityEventsFromLogs({
-    lines: [
-      { line: '2026-06-25T12:00:00.000Z [A2A] Processing task 11111111-1111-4111-8111-111111111111' },
-      { line: "2026-06-25T12:00:01.000Z [38;2;0;0;255mA0: Using tool 'search_engine'[0m" },
-      { line: "2026-06-25T12:00:02.000Z A0: Response from tool 'search_engine'" },
-      { line: "2026-06-25T12:00:03.000Z A0: Code: print('done')" },
-      { line: '2026-06-25 12:00:03,500 INFO reaped unknown pid 1914 (exit status 0)' },
-      { line: '2026-06-25T12:00:03.750Z "tool_args": {' },
-      { line: '2026-06-25T12:00:04.000Z Info: Detected shell prompt, returning output early.' },
-      { line: '2026-06-25T12:00:05.000Z [A2A] Completed task 11111111-1111-4111-8111-111111111111' }
-    ]
-  }, 6);
-
-  assert.deepEqual(events.map((event) => [event.kind, event.title, event.detail]), [
-    ['done', 'A2A task completed', '11111111'],
-    ['shell', 'Shell ready', ''],
-    ['code', 'Executing code', "print('done')"],
-    ['response', 'Tool response', 'search_engine'],
-    ['tool', 'Using tool', 'search_engine'],
-    ['a2a', 'A2A task started', '11111111']
-  ]);
-  assert.equal(events[0].time, '12:00:05');
-  assert.equal(events[4].full, "A0: Using tool 'search_engine'");
 });

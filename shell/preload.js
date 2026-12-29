@@ -345,9 +345,6 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
   probeTopologyEdge: (edgeId) => ipcRenderer.invoke('docker-manager:probeTopologyEdge', {
     edgeId: typeof edgeId === 'string' ? edgeId : ''
   }),
-  prepareTopologyA2aEdge: (edgeId) => ipcRenderer.invoke('docker-manager:prepareTopologyA2aEdge', {
-    edgeId: typeof edgeId === 'string' ? edgeId : ''
-  }),
   sendTopologyMessage: (payload) => {
     const p = payload && typeof payload === 'object' ? payload : {};
     return ipcRenderer.invoke('docker-manager:sendTopologyMessage', {
@@ -361,9 +358,10 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
   disconnectTopologyEdge: (edgeId) => ipcRenderer.invoke('docker-manager:disconnectTopologyEdge', {
     edgeId: typeof edgeId === 'string' ? edgeId : ''
   }),
-  setTopologyNodeRole: (nodeId, role) => ipcRenderer.invoke('docker-manager:setTopologyNodeRole', {
+  setTopologyNodeProfile: (nodeId, profile) => ipcRenderer.invoke('docker-manager:setTopologyNodeProfile', {
     nodeId: typeof nodeId === 'string' ? nodeId : '',
-    role: typeof role === 'string' ? role : ''
+    role: typeof profile?.role === 'string' ? profile.role : '',
+    purpose: typeof profile?.purpose === 'string' ? profile.purpose : ''
   }),
   deleteRetainedInstance: (containerId) =>
     ipcRenderer.invoke('docker-manager:deleteRetainedInstance', { containerId }),

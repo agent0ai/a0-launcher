@@ -2113,22 +2113,6 @@ async function probeTopologyEdge(edgeId = "") {
   }
 }
 
-async function prepareTopologyA2aEdge(edgeId = "") {
-  const api = window.dockerManagerAPI;
-  if (!api || typeof api.prepareTopologyA2aEdge !== "function") return null;
-  try {
-    const res = await api.prepareTopologyA2aEdge(edgeId || "");
-    if (isErrorResponse(res)) {
-      setBanner("error", res.message);
-      return null;
-    }
-    return res && typeof res === "object" ? res : null;
-  } catch (e) {
-    setBanner("error", e?.message || "Unable to prepare A2A link");
-    return null;
-  }
-}
-
 async function sendTopologyMessage(payload = {}) {
   const api = window.dockerManagerAPI;
   if (!api || typeof api.sendTopologyMessage !== "function") return null;
@@ -2157,14 +2141,14 @@ async function disconnectTopologyEdge(edgeId = "") {
   }
 }
 
-async function setTopologyNodeRole(nodeId = "", role = "peer") {
+async function setTopologyNodeProfile(nodeId = "", profile = {}) {
   const api = window.dockerManagerAPI;
-  if (!api || typeof api.setTopologyNodeRole !== "function") return false;
+  if (!api || typeof api.setTopologyNodeProfile !== "function") return false;
   try {
-    const res = await api.setTopologyNodeRole(nodeId || "", role || "peer");
-    return applyTopologyResult(res, "Topology role saved.");
+    const res = await api.setTopologyNodeProfile(nodeId || "", profile || {});
+    return applyTopologyResult(res, "Team profile saved.");
   } catch (e) {
-    setBanner("error", e?.message || "Unable to save topology role");
+    setBanner("error", e?.message || "Unable to save the team profile");
     return false;
   }
 }
@@ -2272,10 +2256,9 @@ window.dockerManagerActions = {
   deleteTopologyEdge,
   connectTopologyEdge,
   probeTopologyEdge,
-  prepareTopologyA2aEdge,
   sendTopologyMessage,
   disconnectTopologyEdge,
-  setTopologyNodeRole,
+  setTopologyNodeProfile,
   openInstanceUi,
   selectInstanceHome,
   selectInstanceTab,

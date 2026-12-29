@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { test } = require('node:test');
 
 const dockerManager = require('./index');
@@ -6,15 +7,14 @@ const dockerManager = require('./index');
 const {
   deriveTopology,
   topologyAliasForContainer,
-  topologyConnectionHints,
-  topologyProbeRequestsForEdge,
+  openAgentZeroSession,
   runTopologyProbeRequest,
+  dropClonedTeam,
+  writeTeamSkill,
   topologyMessagePayload,
   normalizeTopologyMessageResult,
-  publicA2aSetupResult,
   topologyRuntimeErrorFromLogLines,
   topologyLatestRunningA2aTaskIdFromLogLines,
-  topologyContainerIdsForMessageDirection,
   topologyNodeIdForLocal,
   topologyNodeIdForRemote
 } = dockerManager._test;
@@ -123,97 +123,6 @@ test('topology node ids and aliases are deterministic', () => {
   assert.equal(topologyAliasForContainer('abcdef1234567890'), 'a0-abcdef123456');
 });
 
-test('topology connection hints expose copyable internal container URLs without A2A tokens', () => {
-  assert.deepEqual(
-    topologyConnectionHints('local:abcdef', 'a0-abcdef', 'local:123456', 'a0-123456'),
-    [
-      {
-        nodeId: 'local:abcdef',
-        alias: 'a0-abcdef',
-        internalUrl: 'http://a0-abcdef/'
-      },
-      {
-        nodeId: 'local:123456',
-        alias: 'a0-123456',
-        internalUrl: 'http://a0-123456/'
-      }
-    ]
-  );
-});
-
-test('topologyProbeRequestsForEdge probes both tokenized A2A agent-card directions', () => {
-  const edge = {
-    id: 'edge_1',
-    source: 'local:abcdef',
-    target: 'local:123456',
-    mode: 'local_network',
-    connection: {
-      networkName: 'a0-launcher-topology',
-      aliases: {
-        'local:abcdef': 'a0-abcdef',
-        'local:123456': 'a0-123456'
-      },
-      hints: [
-        { nodeId: 'local:abcdef', alias: 'a0-abcdef', internalUrl: 'http://a0-abcdef/' },
-        { nodeId: 'local:123456', alias: 'a0-123456', internalUrl: 'http://a0-123456/' }
-      ]
-    }
-  };
-  const requests = topologyProbeRequestsForEdge(edge, {
-    endpoints: [
-      {
-        nodeId: 'local:abcdef',
-        a2aUrl: 'http://a0-abcdef/a2a/t-source-token',
-        displayUrl: 'http://a0-abcdef/a2a/t-...oken'
-      },
-      {
-        nodeId: 'local:123456',
-        a2aUrl: 'http://a0-123456/a2a/t-target-token',
-        displayUrl: 'http://a0-123456/a2a/t-...oken'
-      }
-    ]
-  });
-
-  assert.deepEqual(requests, [
-    {
-      fromNodeId: 'local:abcdef',
-      toNodeId: 'local:123456',
-      fromContainerId: 'abcdef',
-      url: 'http://a0-123456/a2a/t-target-token/.well-known/agent-card.json',
-      displayUrl: 'http://a0-123456/a2a/t-...oken/.well-known/agent-card.json'
-    },
-    {
-      fromNodeId: 'local:123456',
-      toNodeId: 'local:abcdef',
-      fromContainerId: '123456',
-      url: 'http://a0-abcdef/a2a/t-source-token/.well-known/agent-card.json',
-      displayUrl: 'http://a0-abcdef/a2a/t-...oken/.well-known/agent-card.json'
-    }
-  ]);
-});
-
-test('topologyProbeRequestsForEdge does not fall back to plain web roots for A2A', () => {
-  const requests = topologyProbeRequestsForEdge({
-    id: 'edge_1',
-    source: 'local:abcdef',
-    target: 'local:123456',
-    mode: 'local_network',
-    connection: {
-      networkName: 'a0-launcher-topology',
-      aliases: {
-        'local:abcdef': 'a0-abcdef',
-        'local:123456': 'a0-123456'
-      },
-      hints: [
-        { nodeId: 'local:abcdef', alias: 'a0-abcdef', internalUrl: 'http://a0-abcdef/' },
-        { nodeId: 'local:123456', alias: 'a0-123456', internalUrl: 'http://a0-123456/' }
-      ]
-    }
-  });
-
-  assert.deepEqual(requests, []);
-});
-
 test('an A2A test passes only when the agent card is served', async () => {
   const probe = (statusCode) => runTopologyProbeRequest(
     { probeHttpFromContainer: async () => ({ reachable: true, statusCode, elapsedMs: 1 }) },
@@ -223,38 +132,6 @@ test('an A2A test passes only when the agent card is served', async () => {
   const missing = await probe(404);
   assert.equal(missing.ok, false);
   assert.equal(missing.error, 'HTTP 404');
-});
-
-test('publicA2aSetupResult redacts tokenized A2A URLs', () => {
-  const result = publicA2aSetupResult({
-    edgeId: 'edge_1',
-    preparedAt: '2026-06-24T21:00:00.000Z',
-    ok: true,
-    endpoints: [
-      {
-        nodeId: 'local:abcdef',
-        alias: 'a0-abcdef',
-        a2aUrl: 'http://a0-abcdef/a2a/t-secret-source-token',
-        displayUrl: 'http://a0-abcdef/a2a/t-...oken',
-        enabled: true
-      }
-    ]
-  });
-
-  assert.deepEqual(result, {
-    edgeId: 'edge_1',
-    preparedAt: '2026-06-24T21:00:00.000Z',
-    ok: true,
-    endpoints: [
-      {
-        nodeId: 'local:abcdef',
-        alias: 'a0-abcdef',
-        displayUrl: 'http://a0-abcdef/a2a/t-...oken',
-        enabled: true
-      }
-    ]
-  });
-  assert.doesNotMatch(JSON.stringify(result), /secret-source-token/);
 });
 
 test('topologyMessagePayload builds Agent Zero message payloads', () => {
@@ -390,18 +267,93 @@ test('topologyLatestRunningA2aTaskIdFromLogLines recovers the latest unfinished 
   ], '2026-06-25T10:01:00.000Z'), '');
 });
 
-test('topologyContainerIdsForMessageDirection follows reverse edge direction', () => {
-  const edge = {
-    source: topologyNodeIdForLocal('abcdef'),
-    target: topologyNodeIdForLocal('123456'),
-    mode: 'local_network'
-  };
-
-  assert.deepEqual(
-    topologyContainerIdsForMessageDirection(edge, edge.target, edge.source),
-    {
-      fromContainerId: '123456',
-      toContainerId: 'abcdef'
+// Behaves like Agent Zero's Web UI: a login page, a CSRF token, then JSON calls.
+async function withAgentZero(login, run) {
+  const seen = [];
+  const server = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const signedIn = !login || String(request.headers.cookie).includes('session=in');
+    if (request.url === '/login') {
+      const ok = new URLSearchParams(body).get('password') === login;
+      response.writeHead(ok ? 302 : 200, ok ? { Location: '/', 'Set-Cookie': 'session=in; Path=/; HttpOnly' } : {});
+      return response.end();
     }
-  );
+    if (!signedIn) {
+      response.writeHead(302, { Location: '/login?next=/' });
+      return response.end();
+    }
+    if (request.url === '/api/csrf_token') {
+      response.writeHead(200, { 'Set-Cookie': 'csrf_token_x=abc; Path=/' });
+      return response.end(JSON.stringify({ ok: true, token: 'abc' }));
+    }
+    seen.push({ url: request.url, csrf: request.headers['x-csrf-token'], cookie: request.headers.cookie, body: JSON.parse(body) });
+    return response.end(JSON.stringify({ message: 'hi' }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    return await run((credentials) => ({ kind: 'local', containerId: 'abcdef', label: 'Worker', url, credentials: async () => credentials }), seen);
+  } finally {
+    server.close();
+  }
+}
+
+test('an Instance session signs in with the saved login only when asked', async () => {
+  await withAgentZero('pw', async (target, seen) => {
+    const session = await openAgentZeroSession(target({ username: 'a', password: 'pw' }));
+    assert.equal((await session.post('/api/message', { text: 'x' })).responseJson.message, 'hi');
+    assert.equal(seen[0].csrf, 'abc');
+    assert.match(seen[0].cookie, /session=in/);
+    assert.match(seen[0].cookie, /csrf_token_x=abc/);
+
+    await assert.rejects(openAgentZeroSession(target(null)), /Worker asks for a sign-in\. Open it, sign in and save/);
+    await assert.rejects(openAgentZeroSession(target({ username: 'a', password: 'no' })), /Worker did not accept its saved login/);
+  });
+  await withAgentZero('', async (target) => {
+    const open = target(null);
+    open.credentials = () => assert.fail('no login was asked for');
+    await openAgentZeroSession(open);
+  });
+  await assert.rejects(openAgentZeroSession({ label: 'Worker', url: '' }), /Worker is not running/);
+});
+
+function fakeDocker(files, { running = true } = {}) {
+  return {
+    ensureContainerDirectory: async () => {},
+    readContainerTextFile: async (_id, file) => files[file] ?? null,
+    writeContainerTextFile: async (_id, file, text) => { files[file] = text; },
+    removeContainerDirectory: async (_id, dir) => {
+      if (!running) throw new Error('not running');
+      for (const file of Object.keys(files)) if (file.startsWith(dir)) delete files[file];
+    }
+  };
+}
+
+const TEAM_FILE = '/a0/usr/skills/launcher-team/SKILL.md';
+
+test('a team skill appears with a link and leaves with it', async () => {
+  const files = {};
+  const topology = {
+    nodes: [
+      { id: 'local:aaa', containerId: 'aaa', label: 'Planner', role: 'coordinator' },
+      { id: 'local:bbb', containerId: 'bbb', label: 'Worker', role: 'worker' }
+    ],
+    edges: [{ source: 'local:aaa', target: 'local:bbb', connection: { networkName: 'n', aliases: { 'local:bbb': 'a0-bbb' } } }]
+  };
+  await writeTeamSkill(fakeDocker(files), topology, 'local:aaa');
+  assert.match(files[TEAM_FILE], /Worker/);
+  await writeTeamSkill(fakeDocker(files), { ...topology, edges: [] }, 'local:aaa');
+  assert.deepEqual(files, {});
+
+  files[TEAM_FILE] = 'old';
+  await writeTeamSkill(fakeDocker(files, { running: false }), { ...topology, edges: [] }, 'local:aaa');
+  assert.equal(files[TEAM_FILE], '');
+});
+
+test('a clone leaves the team of its source behind', async () => {
+  const files = { [TEAM_FILE]: 'team', '/a0/usr/secrets.env': 'MINE=1\nA0_TEAM_BBB=token\n' };
+  await dropClonedTeam(fakeDocker(files, { running: false }), 'ccc');
+  assert.equal(files[TEAM_FILE], '');
+  assert.equal(files['/a0/usr/secrets.env'], 'MINE=1');
 });

@@ -4,7 +4,6 @@ import { openCreateLocalInstanceDialog } from "../run-instance-dialog.js";
 import { closeDialog, dialogCloseHtml, escapeHtml } from "../component-utils.js";
 import {
   activeTopologyNodeIdsFromTabs,
-  activityEventsFromLogs,
   edgeStatusLabel,
   findTopologyEdge,
   findTopologyNode,
@@ -17,14 +16,12 @@ import {
 const root = document.getElementById("dmTopology");
 const graphEl = document.getElementById("dmTopologyGraph");
 const bubblesEl = document.getElementById("dmTopologyBubbles");
-const activityEl = document.getElementById("dmTopologyActivity");
 const emptyEl = document.getElementById("dmTopologyEmpty");
 const inspectorEl = document.getElementById("dmTopologyInspector");
 const statusEl = document.getElementById("dmTopologyStatus");
 const newNodeBtn = document.getElementById("dmTopologyNewNode");
 const linkBtn = document.getElementById("dmTopologyLink");
 const fitBtn = document.getElementById("dmTopologyFit");
-const ACTIVITY_REFRESH_MS = 2500;
 
 let cy = null;
 let currentState = window.__dmLastState || {};
@@ -35,22 +32,14 @@ let saveTimer = 0;
 let renderedStructureKey = "";
 let bubbleSeq = 0;
 let activeBubbles = [];
-let activityNodeId = "";
-let activityCloseTimer = 0;
-let activityRefreshTimer = 0;
-let activityRequestSeq = 0;
-let activitySnapshot = null;
-let activityExpanded = false;
-let selectedActivityEventKey = "";
 const edgeProbeResults = new Map();
 const probeInFlightEdgeIds = new Set();
-const edgeA2aSetupResults = new Map();
-const a2aSetupInFlightEdgeIds = new Set();
+const connectingEdgeIds = new Set();
+const purposeDrafts = new Map();
 const messageDrafts = new Map();
 const topologyMessageResults = new Map();
 const messageInFlightKeys = new Set();
 const positionOverrides = new Map();
-const activityCache = new Map();
 
 function tabIsActive() {
   return root?.closest(".dm-tab-content")?.classList.contains("active") === true;
@@ -98,31 +87,6 @@ function placedGraphElements() {
     const override = positionOverrides.get(element.data.id);
     return override ? { ...element, position: { ...override } } : element;
   }));
-}
-
-async function copyText(value, label = "Copied") {
-  const text = String(value || "").trim();
-  if (!text) return;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.left = "-1000px";
-      textarea.style.top = "-1000px";
-      document.body.appendChild(textarea);
-      textarea.focus();
-      textarea.select();
-      document.execCommand("copy");
-      textarea.remove();
-    }
-    window.toastFrontendSuccess?.(`${label} copied.`, "Agent Zero", 2, "dm-topology-copy");
-  } catch {
-    window.toastFrontendError?.("Unable to copy.", "Agent Zero");
-  }
 }
 
 function persistentCommunicationBubbles() {
@@ -181,269 +145,6 @@ function showNodeBubble(nodeId, text, tone = "info", durationMs = 4200) {
   window.setTimeout(updateBubblePositions, durationMs + 40);
 }
 
-function clampNumber(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function activityIcon(kind = "") {
-  const icons = {
-    a2a: "hub",
-    code: "terminal",
-    done: "check_circle",
-    error: "error",
-    log: "notes",
-    message: "forum",
-    response: "quickreply",
-    shell: "terminal",
-    tool: "construction"
-  };
-  return icons[kind] || "notes";
-}
-
-function activityStatusText(snapshot = {}) {
-  if (snapshot.loading) return "Reading runtime logs";
-  if (snapshot.error) return snapshot.error;
-  if (snapshot.status) return snapshot.status;
-  const fetched = snapshot.fetchedAt ? "Live activity" : "Recent activity";
-  return snapshot.aborted ? `${fetched} - truncated` : fetched;
-}
-
-function activityEventKey(event = {}, index = 0) {
-  return [
-    index,
-    event.kind || "",
-    event.title || "",
-    event.detail || "",
-    event.time || ""
-  ].join(":");
-}
-
-function renderActivityEvent(event = {}, index = 0) {
-  const key = activityEventKey(event, index);
-  const selected = selectedActivityEventKey === key;
-  const full = event.full && event.full !== event.detail ? event.full : "";
-  return `
-    <button class="dm-topology-activity-event is-${escapeHtml(event.kind || "log")}${selected ? " is-selected" : ""}" type="button" data-activity-event-key="${escapeHtml(key)}" aria-expanded="${selected ? "true" : "false"}">
-      <span class="material-symbols-outlined" aria-hidden="true">${activityIcon(event.kind)}</span>
-      <div>
-        <span class="dm-topology-activity-event-topline">
-          <strong>${escapeHtml(event.title || "Runtime event")}</strong>
-          ${event.time ? `<em>${escapeHtml(event.time)}</em>` : ""}
-        </span>
-        ${event.detail ? `<span class="dm-topology-activity-detail">${escapeHtml(event.detail)}</span>` : ""}
-        ${selected && full ? `<span class="dm-topology-activity-full">${escapeHtml(full)}</span>` : ""}
-      </div>
-    </button>
-  `;
-}
-
-function activityEmptyText(node = {}) {
-  if (node.kind === "remote") return "Remote activity is not available in local Docker logs.";
-  if (node.available === false) return "Instance unavailable.";
-  return "No recent activity in the latest logs.";
-}
-
-function renderActivityLoading() {
-  return `
-    <div class="dm-topology-activity-event is-loading">
-      <span class="material-symbols-outlined dm-icon-spin" aria-hidden="true">progress_activity</span>
-      <div>
-        <strong>Checking runtime</strong>
-        <span>Reading the latest bounded log snapshot.</span>
-      </div>
-    </div>
-  `;
-}
-
-function renderActivityEmpty(node = {}, snapshot = {}) {
-  const icon = snapshot.error ? "error" : "schedule";
-  return `
-    <div class="dm-topology-activity-empty">
-      <span class="material-symbols-outlined" aria-hidden="true">${icon}</span>
-      <span>${escapeHtml(activityEmptyText(node))}</span>
-    </div>
-  `;
-}
-
-function renderActivityList(node = {}, snapshot = {}, events = []) {
-  if (snapshot.loading && !events.length) return renderActivityLoading();
-
-  const visibleLimit = activityExpanded ? 14 : 6;
-  const visibleEvents = events.slice(0, visibleLimit);
-  if (!visibleEvents.length) return renderActivityEmpty(node, snapshot);
-
-  const hiddenCount = Math.max(0, events.length - visibleEvents.length);
-  const moreHtml = hiddenCount
-    ? `<div class="dm-topology-activity-more">${hiddenCount} more recent events</div>`
-    : "";
-  return `${visibleEvents.map(renderActivityEvent).join("")}${moreHtml}`;
-}
-
-function renderActivityPreview() {
-  if (!activityEl || !activityNodeId) return;
-  const node = findTopologyNode(currentState, activityNodeId);
-  if (!node) {
-    hideActivityPreview();
-    return;
-  }
-
-  const snapshot = activitySnapshot || activityCache.get(activityNodeId) || { loading: true, events: [] };
-  const events = Array.isArray(snapshot.events) ? snapshot.events : [];
-  const status = activityStatusText(snapshot);
-  const listHtml = renderActivityList(node, snapshot, events);
-
-  activityEl.innerHTML = `
-    <div class="dm-topology-activity-header">
-      <span class="material-symbols-outlined" aria-hidden="true">${node.kind === "remote" ? "public" : "monitoring"}</span>
-      <div>
-        <strong>${escapeHtml(node.label || "Instance")}</strong>
-        <span>${escapeHtml(status)}</span>
-      </div>
-      <div class="dm-topology-activity-header-actions">
-        <button class="button icon-only" type="button" data-activity-refresh title="Refresh activity" aria-label="Refresh activity">
-          <span class="material-symbols-outlined${snapshot.loading ? " dm-icon-spin" : ""}" aria-hidden="true">${snapshot.loading ? "progress_activity" : "refresh"}</span>
-        </button>
-        <button class="button" type="button" data-activity-expand aria-pressed="${activityExpanded ? "true" : "false"}">
-          <span class="material-symbols-outlined" aria-hidden="true">${activityExpanded ? "unfold_less" : "unfold_more"}</span>
-          <span>${activityExpanded ? "Compact" : "Expand"}</span>
-        </button>
-        <button class="button icon-only" type="button" data-activity-close title="Close activity" aria-label="Close activity">
-          <span class="material-symbols-outlined" aria-hidden="true">close</span>
-        </button>
-      </div>
-    </div>
-    <div class="dm-topology-activity-list">${listHtml}</div>
-  `;
-  activityEl.classList.toggle("is-expanded", activityExpanded);
-  activityEl.classList.remove("hidden");
-  updateActivityPreviewPosition();
-  window.requestAnimationFrame(updateActivityPreviewPosition);
-}
-
-function updateActivityPreviewPosition() {
-  if (!cy || !activityEl || !activityNodeId || activityEl.classList.contains("hidden")) return;
-  const graphShell = graphEl?.parentElement;
-  const node = cy.getElementById(activityNodeId);
-  if (!graphShell || !node || !node.length) return;
-
-  const rect = graphShell.getBoundingClientRect();
-  const position = node.renderedPosition();
-  const preferredWidth = activityExpanded ? 470 : 330;
-  const width = Math.round(Math.min(preferredWidth, Math.max(248, rect.width - 24)));
-  const height = activityEl.offsetHeight || 210;
-  const x = clampNumber(Math.round(position.x - width / 2), 12, Math.max(12, rect.width - width - 12));
-  let y = Math.round(position.y - height - 62);
-  let below = false;
-  if (y < 12) {
-    y = Math.round(position.y + 58);
-    below = true;
-  }
-  if (y + height > rect.height - 12) {
-    y = Math.max(12, Math.round(rect.height - height - 12));
-  }
-
-  activityEl.style.width = `${width}px`;
-  activityEl.style.left = `${x}px`;
-  activityEl.style.top = `${y}px`;
-  activityEl.classList.toggle("is-below", below);
-}
-
-function stopActivityRefresh() {
-  window.clearInterval(activityRefreshTimer);
-  activityRefreshTimer = 0;
-}
-
-function hideActivityPreview() {
-  activityNodeId = "";
-  activitySnapshot = null;
-  selectedActivityEventKey = "";
-  activityRequestSeq += 1;
-  window.clearTimeout(activityCloseTimer);
-  stopActivityRefresh();
-  activityEl?.classList.add("hidden");
-}
-
-function hideActivityPreviewSoon(nodeId = "") {
-  if (nodeId && nodeId !== activityNodeId) return;
-  if (nodeId && selectedNodeId === nodeId) return;
-  window.clearTimeout(activityCloseTimer);
-  activityCloseTimer = window.setTimeout(() => hideActivityPreview(), 180);
-}
-
-async function refreshActivityPreview(nodeId = activityNodeId) {
-  if (!nodeId || nodeId !== activityNodeId) return;
-  const node = findTopologyNode(currentState, nodeId);
-  if (!node) {
-    hideActivityPreview();
-    return;
-  }
-
-  if (node.kind !== "local" || !node.containerId || node.available === false) {
-    activitySnapshot = {
-      nodeId,
-      loading: false,
-      status: node.kind === "remote" ? "Remote Instance" : "Not available",
-      events: []
-    };
-    activityCache.set(nodeId, activitySnapshot);
-    renderActivityPreview();
-    return;
-  }
-
-  const requestSeq = ++activityRequestSeq;
-  const cached = activityCache.get(nodeId);
-  if (!cached) {
-    activitySnapshot = { nodeId, loading: true, status: "Reading runtime logs", events: [] };
-    renderActivityPreview();
-  }
-
-  try {
-    const logs = await actions().getLocalInstanceLogs?.(node.containerId, { maxLines: 360 });
-    if (requestSeq !== activityRequestSeq || nodeId !== activityNodeId) return;
-    activitySnapshot = {
-      nodeId,
-      loading: false,
-      fetchedAt: logs?.fetchedAt || "",
-      aborted: !!logs?.aborted,
-      events: activityEventsFromLogs(logs, 18)
-    };
-    activityCache.set(nodeId, activitySnapshot);
-  } catch (error) {
-    if (requestSeq !== activityRequestSeq || nodeId !== activityNodeId) return;
-    activitySnapshot = {
-      nodeId,
-      loading: false,
-      error: error?.message || "Unable to read runtime logs",
-      events: []
-    };
-    activityCache.set(nodeId, activitySnapshot);
-  }
-  renderActivityPreview();
-}
-
-function showActivityPreview(nodeId = "") {
-  if (!nodeId) return;
-  window.clearTimeout(activityCloseTimer);
-  if (activityNodeId === nodeId && !activityEl?.classList.contains("hidden")) {
-    updateActivityPreviewPosition();
-    if (!activityRefreshTimer) {
-      refreshActivityPreview(nodeId);
-      activityRefreshTimer = window.setInterval(() => refreshActivityPreview(nodeId), ACTIVITY_REFRESH_MS);
-    }
-    return;
-  }
-  const changed = activityNodeId !== nodeId;
-  if (changed) selectedActivityEventKey = "";
-  activityNodeId = nodeId;
-  activitySnapshot = activityCache.get(nodeId) || { nodeId, loading: true, events: [] };
-  renderActivityPreview();
-  if (changed || !activityRefreshTimer) {
-    stopActivityRefresh();
-    refreshActivityPreview(nodeId);
-    activityRefreshTimer = window.setInterval(() => refreshActivityPreview(nodeId), ACTIVITY_REFRESH_MS);
-  }
-}
-
 function edgeEndpointNodes(edge = {}) {
   return {
     source: findTopologyNode(currentState, edge.source),
@@ -451,19 +152,14 @@ function edgeEndpointNodes(edge = {}) {
   };
 }
 
-function showEdgeBubbles(edge = {}, sourceText = "A2A ready", targetText = "A2A ready", tone = "link") {
-  if (!edge?.source || !edge?.target) return;
-  showNodeBubble(edge.source, sourceText, tone);
-  showNodeBubble(edge.target, targetText, tone);
-}
-
 function renderStatus() {
   const t = topology();
   const localCount = t.nodes.filter((node) => node.kind === "local" && node.available !== false).length;
   const remoteCount = t.nodes.filter((node) => node.kind === "remote" && node.available !== false).length;
   const connectedCount = t.edges.filter((edge) => edge.status === "connected").length;
-  const pending = linkSourceId ? " - linking" : "";
-  statusEl.textContent = `${localCount} local / ${remoteCount} remote / ${connectedCount} connected${pending}`;
+  statusEl.textContent = linkSourceId
+    ? `Choose who ${nodeLabelById(linkSourceId)} can delegate to`
+    : `${localCount} local / ${remoteCount} remote / ${connectedCount} connected`;
 }
 
 function cytoscapeStyle() {
@@ -596,7 +292,6 @@ function ensureGraph() {
     selectedEdgeId = "";
     cy.elements().unselect();
     event.target.select();
-    showActivityPreview(nodeId);
     renderInspector();
   });
 
@@ -605,7 +300,6 @@ function ensureGraph() {
     selectedEdgeId = event.target.id();
     cy.elements().unselect();
     event.target.select();
-    hideActivityPreview();
     renderInspector();
   });
 
@@ -613,18 +307,11 @@ function ensureGraph() {
     if (event.target !== cy) return;
     selectedNodeId = "";
     selectedEdgeId = "";
-    hideActivityPreview();
     renderInspector();
   });
 
-  cy.on("mouseover", "node", (event) => showActivityPreview(event.target.id()));
-  cy.on("mousemove", "node", (event) => showActivityPreview(event.target.id()));
-  cy.on("mouseout", "node", (event) => hideActivityPreviewSoon(event.target.id()));
   cy.on("dragfree", "node", scheduleLayoutSave);
-  cy.on("pan zoom resize drag position", () => {
-    updateBubblePositions();
-    updateActivityPreviewPosition();
-  });
+  cy.on("pan zoom resize drag position", updateBubblePositions);
   return cy;
 }
 
@@ -637,7 +324,6 @@ function fitGraph() {
     cy.center();
   }
   updateBubblePositions();
-  updateActivityPreviewPosition();
 }
 
 function renderGraph() {
@@ -659,14 +345,10 @@ function renderGraph() {
   });
 
   if (structureChanged) fitGraph();
-  else {
-    updateBubblePositions();
-    updateActivityPreviewPosition();
-  }
+  else updateBubblePositions();
   renderedStructureKey = structureKey;
   if (selectedNodeId) cy.getElementById(selectedNodeId).select();
   if (selectedEdgeId) cy.getElementById(selectedEdgeId).select();
-  if (activityNodeId && !findTopologyNode(currentState, activityNodeId)) hideActivityPreview();
   renderInspector();
 }
 
@@ -675,7 +357,6 @@ function scheduleLayoutSave() {
   const nodes = currentNodePositions();
   rememberNodePositions(nodes);
   updateBubblePositions();
-  updateActivityPreviewPosition();
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(async () => {
     await actions().saveTopologyLayout?.({ nodes });
@@ -691,8 +372,27 @@ async function createEdge(source, target) {
   linkSourceId = "";
   root?.classList.remove("is-linking");
   linkBtn?.classList.remove("active");
-  const ok = await actions().createTopologyEdge?.({ source, target });
-  if (ok) await actions().refresh?.();
+  if (!await actions().createTopologyEdge?.({ source, target })) return;
+  const edge = topology().edges.find((item) => item.source === source && item.target === target);
+  if (!edge) return;
+  selectedNodeId = "";
+  selectedEdgeId = edge.id;
+  renderGraph();
+  if (edge.canConnect) await connectEdge(edge);
+}
+
+async function connectEdge(edge = {}) {
+  if (!edge?.id || connectingEdgeIds.has(edge.id)) return;
+  connectingEdgeIds.add(edge.id);
+  renderInspector();
+  try {
+    if (await actions().connectTopologyEdge?.(edge.id)) {
+      showNodeBubble(edge.source, `Knows ${nodeLabelById(edge.target)}`, "link");
+    }
+  } finally {
+    connectingEdgeIds.delete(edge.id);
+    renderInspector();
+  }
 }
 
 function openNewNodeDialog() {
@@ -772,70 +472,18 @@ function toggleLinkMode() {
   renderStatus();
 }
 
-function renderConnectionDetails(edge = {}) {
-  const connection = edge.connection && typeof edge.connection === "object" ? edge.connection : null;
-  if (!connection) return "";
-  const hints = Array.isArray(connection.hints) ? connection.hints : [];
-  const networkName = connection.networkName || edge.networkName || "";
-  const networkHtml = networkName
-    ? `<div class="dm-topology-detail-row">
-        <span>Network</span>
-        <button class="dm-topology-copy-value" type="button" data-copy-value="${escapeHtml(networkName)}" data-copy-label="Network name">${escapeHtml(networkName)}</button>
-      </div>`
-    : "";
-  const hintHtml = hints.map((hint) => {
-    const alias = hint.alias || "";
-    const internalUrl = hint.internalUrl || "";
-    const a2aEndpoint = hint.a2aEndpoint || "";
-    const a2aHtml = a2aEndpoint
-      ? `<div class="dm-topology-detail-row">
-          <span>A2A endpoint</span>
-          <button class="dm-topology-copy-value" type="button" data-copy-value="${escapeHtml(a2aEndpoint)}" data-copy-label="A2A endpoint">${escapeHtml(a2aEndpoint)}</button>
-        </div>`
-      : "";
-    return `
-      <div class="dm-topology-hint">
-        <div class="dm-topology-detail-row">
-          <span>Alias</span>
-          <button class="dm-topology-copy-value" type="button" data-copy-value="${escapeHtml(alias)}" data-copy-label="Alias">${escapeHtml(alias)}</button>
-        </div>
-        <div class="dm-topology-detail-row">
-          <span>Internal URL</span>
-          <button class="dm-topology-copy-value" type="button" data-copy-value="${escapeHtml(internalUrl)}" data-copy-label="Internal URL">${escapeHtml(internalUrl)}</button>
-        </div>
-        ${a2aHtml}
-      </div>
-    `;
-  }).join("");
-  if (!networkHtml && !hintHtml) return "";
-  return `<div class="dm-topology-connection-details">${networkHtml}${hintHtml}</div>`;
-}
-
-function a2aSetupText(edge = {}) {
-  const connection = edge.connection && typeof edge.connection === "object" ? edge.connection : null;
-  if (!connection) return "";
-
+function renderDelegationNote(edge = {}) {
   const { source, target } = edgeEndpointNodes(edge);
-  const hints = Array.isArray(connection.hints) ? connection.hints : [];
-  const hintByNode = new Map(hints.map((hint) => [hint.nodeId, hint]));
-  const sourceHint = hintByNode.get(edge.source) || {};
-  const targetHint = hintByNode.get(edge.target) || {};
-  const sourceLabel = endpointLabel(source, "Source Instance");
-  const targetLabel = endpointLabel(target, "Target Instance");
-  const sourceEndpoint = sourceHint.a2aEndpoint || sourceHint.internalUrl || "";
-  const targetEndpoint = targetHint.a2aEndpoint || targetHint.internalUrl || "";
-  const lines = [
-    `Agent Zero A2A local link: ${sourceLabel} <-> ${targetLabel}`,
-    `Network: ${connection.networkName || edge.networkName || ""}`.trim(),
-    `${sourceLabel} role: ${source?.role || "peer"}`,
-    `${sourceLabel} alias: ${sourceHint.alias || ""}`,
-    `${sourceLabel} endpoint: ${sourceEndpoint}`,
-    `${targetLabel} role: ${target?.role || "peer"}`,
-    `${targetLabel} alias: ${targetHint.alias || ""}`,
-    `${targetLabel} endpoint: ${targetEndpoint}`,
-    "Use these internal URLs from inside either connected Agent Zero container."
-  ];
-  return lines.filter((line) => !line.endsWith(": ") && line !== "Network:").join("\n");
+  if (edge.mode !== "local_network") {
+    return '<p class="dm-topology-note">This link is a note on the map. Delegation works between two local Instances.</p>';
+  }
+  if (edge.status !== "connected") return "";
+  const sourceLabel = escapeHtml(endpointLabel(source, "Source"));
+  const targetLabel = escapeHtml(endpointLabel(target, "Target"));
+  const hint = target?.purpose
+    ? escapeHtml(target.purpose)
+    : `Give ${targetLabel} a purpose so ${sourceLabel} knows what to send.`;
+  return `<p class="dm-topology-note">${sourceLabel} knows ${targetLabel} as a ${escapeHtml(target?.role || "peer")} and can send it work. ${hint}</p>`;
 }
 
 function edgeEndpointLabel(edge = {}, side = "source") {
@@ -847,13 +495,10 @@ function nodeLabelById(nodeId = "") {
   return endpointLabel(findTopologyNode(currentState, nodeId), "Instance");
 }
 
-function probeStatusText(probe = {}) {
-  if (probe.ok) {
-    const status = Number.isFinite(Number(probe.statusCode)) ? `HTTP ${Number(probe.statusCode)}` : "reached";
-    const elapsed = Number.isFinite(Number(probe.elapsedMs)) ? ` in ${Number(probe.elapsedMs)} ms` : "";
-    return `${status}${elapsed}`;
-  }
-  return probe.error || "No response";
+function probeStatusText(probe = {}, label = "Instance") {
+  if (!probe.ok) return `${label}: ${probe.error || "No response"}`;
+  const elapsed = Number.isFinite(Number(probe.elapsedMs)) ? ` in ${Number(probe.elapsedMs)} ms` : "";
+  return `${label} answered${elapsed}`;
 }
 
 function messageDraftKey(kind = "node", id = "") {
@@ -900,59 +545,35 @@ function renderMessageResult(key = "") {
   `;
 }
 
-function renderMessageComposerForEdge(edge = {}) {
-  if (!edge?.connection || edge.status !== "connected") return "";
-  const sourceLabel = edgeEndpointLabel(edge, "source");
-  const targetLabel = edgeEndpointLabel(edge, "target");
-  const draftKey = messageDraftKey("edge", edge.id);
-  const sourceToTargetKey = messageResultKey(edge.id, edge.source, edge.target);
-  const targetToSourceKey = messageResultKey(edge.id, edge.target, edge.source);
-  const sourceToTargetBusy = messageInFlightKeys.has(sourceToTargetKey);
-  const targetToSourceBusy = messageInFlightKeys.has(targetToSourceKey);
-  const draft = messageDrafts.get(draftKey) || "";
-  return `
-    <div class="dm-topology-message-panel">
-      <label class="dm-field">
-        <span>Message</span>
-        <textarea class="dm-text-input dm-topology-message-input" rows="3" maxlength="8000" data-topology-message-text data-message-key="${escapeHtml(draftKey)}">${escapeHtml(draft)}</textarea>
-      </label>
-      <div class="dm-topology-message-actions">
-        <button class="button" type="button" data-topology-action="message-source-target"${sourceToTargetBusy ? " disabled" : ""}>
-          <span class="material-symbols-outlined${sourceToTargetBusy ? " dm-icon-spin" : ""}" aria-hidden="true">${sourceToTargetBusy ? "progress_activity" : "east"}</span>
-          <span>${escapeHtml(sourceLabel)} -&gt; ${escapeHtml(targetLabel)}</span>
-        </button>
-        <button class="button" type="button" data-topology-action="message-target-source"${targetToSourceBusy ? " disabled" : ""}>
-          <span class="material-symbols-outlined${targetToSourceBusy ? " dm-icon-spin" : ""}" aria-hidden="true">${targetToSourceBusy ? "progress_activity" : "west"}</span>
-          <span>${escapeHtml(targetLabel)} -&gt; ${escapeHtml(sourceLabel)}</span>
-        </button>
-      </div>
-      ${renderMessageResult(sourceToTargetKey)}
-      ${renderMessageResult(targetToSourceKey)}
-    </div>
-  `;
-}
-
-function renderMessageComposerForNode(node = {}) {
-  if (!canOpenTopologyNode(node)) return "";
-  const draftKey = messageDraftKey("node", node.id);
-  const resultKey = messageResultKey("", "", node.id);
+function renderMessageComposer(id, resultKey, action, buttonLabel) {
+  const draftKey = messageDraftKey(selectedEdgeId ? "edge" : "node", id);
   const busy = messageInFlightKeys.has(resultKey);
-  const draft = messageDrafts.get(draftKey) || "";
   return `
     <div class="dm-topology-message-panel">
       <label class="dm-field">
         <span>Message</span>
-        <textarea class="dm-text-input dm-topology-message-input" rows="3" maxlength="8000" data-topology-message-text data-message-key="${escapeHtml(draftKey)}">${escapeHtml(draft)}</textarea>
+        <textarea class="dm-text-input dm-topology-message-input" rows="3" maxlength="8000" data-topology-message-text data-message-key="${escapeHtml(draftKey)}">${escapeHtml(messageDrafts.get(draftKey) || "")}</textarea>
       </label>
       <div class="dm-topology-message-actions">
-        <button class="button" type="button" data-topology-action="message-node"${busy ? " disabled" : ""}>
-          <span class="material-symbols-outlined${busy ? " dm-icon-spin" : ""}" aria-hidden="true">${busy ? "progress_activity" : "forum"}</span>
-          <span>Send to Instance</span>
+        <button class="button" type="button" data-topology-action="${action}"${busy ? " disabled" : ""}>
+          <span class="material-symbols-outlined${busy ? " dm-icon-spin" : ""}" aria-hidden="true">${busy ? "progress_activity" : "send"}</span>
+          <span>${escapeHtml(buttonLabel)}</span>
         </button>
       </div>
       ${renderMessageResult(resultKey)}
     </div>
   `;
+}
+
+function renderMessageComposerForEdge(edge = {}) {
+  if (edge.status !== "connected") return "";
+  const label = `Send from ${edgeEndpointLabel(edge, "source")}`;
+  return renderMessageComposer(edge.id, messageResultKey(edge.id, edge.source, edge.target), "message-edge", label);
+}
+
+function renderMessageComposerForNode(node = {}) {
+  if (!canOpenTopologyNode(node)) return "";
+  return renderMessageComposer(node.id, messageResultKey("", "", node.id), "message-node", "Send to Instance");
 }
 
 function renderProbeDetails(edge = {}) {
@@ -961,14 +582,13 @@ function renderProbeDetails(edge = {}) {
   if (!inFlight && !result) return "";
 
   const status = inFlight
-    ? "Testing A2A..."
-    : result?.ok ? "A2A reachable" : "A2A not reachable";
+    ? "Testing..."
+    : result?.ok ? "Link works" : "Link does not work";
   const toneClass = inFlight ? "is-running" : result?.ok ? "is-ok" : "is-error";
   const rows = Array.isArray(result?.probes) ? result.probes : [];
   const rowHtml = rows.map((probe) => `
     <div class="dm-topology-probe-row">
-      <span>${escapeHtml(nodeLabelById(probe.fromNodeId))} -> ${escapeHtml(nodeLabelById(probe.toNodeId))}</span>
-      <strong>${escapeHtml(probeStatusText(probe))}</strong>
+      <span>${escapeHtml(probeStatusText(probe, nodeLabelById(probe.toNodeId)))}</span>
     </div>
   `).join("");
 
@@ -983,47 +603,10 @@ function renderProbeDetails(edge = {}) {
   `;
 }
 
-function renderA2aSetupDetails(edge = {}) {
-  const inFlight = a2aSetupInFlightEdgeIds.has(edge.id);
-  const result = edgeA2aSetupResults.get(edge.id);
-  if (!inFlight && !result) return "";
-
-  const status = inFlight
-    ? "Enabling A2A..."
-    : result?.ok ? "Real A2A ready" : "A2A setup failed";
-  const toneClass = inFlight ? "is-running" : result?.ok ? "is-ok" : "is-error";
-  const endpoints = Array.isArray(result?.endpoints) ? result.endpoints : [];
-  const endpointHtml = endpoints.map((endpoint) => `
-    <div class="dm-topology-probe-row">
-      <span>${escapeHtml(nodeLabelById(endpoint.nodeId))}</span>
-      <strong>${escapeHtml(endpoint.enabled ? (endpoint.displayUrl || "enabled") : "not enabled")}</strong>
-    </div>
-  `).join("");
-
-  return `
-    <div class="dm-topology-probe-details ${toneClass}">
-      <div class="dm-topology-probe-summary">
-        <span class="material-symbols-outlined${inFlight ? " dm-icon-spin" : ""}" aria-hidden="true">${inFlight ? "progress_activity" : result?.ok ? "verified" : "error"}</span>
-        <strong>${escapeHtml(status)}</strong>
-      </div>
-      ${endpointHtml}
-    </div>
-  `;
-}
-
 function recordProbeResult(result = null) {
   if (!result?.edgeId) return;
   edgeProbeResults.set(result.edgeId, result);
   renderInspector();
-}
-
-function showProbeBubbles(result = null) {
-  const probes = Array.isArray(result?.probes) ? result.probes : [];
-  for (const probe of probes) {
-    const tone = probe.ok ? "link" : "error";
-    showNodeBubble(probe.fromNodeId, probe.ok ? "A2A request sent" : "A2A request failed", tone);
-    showNodeBubble(probe.toNodeId, probe.ok ? "A2A reached" : "No A2A response", tone);
-  }
 }
 
 async function runEdgeProbe(edge = {}) {
@@ -1032,43 +615,10 @@ async function runEdgeProbe(edge = {}) {
   renderInspector();
   try {
     const result = await actions().probeTopologyEdge?.(edge.id);
-    if (result) {
-      recordProbeResult(result);
-      showProbeBubbles(result);
-    }
+    if (result) recordProbeResult(result);
     return result || null;
   } finally {
     probeInFlightEdgeIds.delete(edge.id);
-    renderInspector();
-  }
-}
-
-function recordA2aSetupResult(result = null) {
-  if (!result?.edgeId) return;
-  edgeA2aSetupResults.set(result.edgeId, result);
-  renderInspector();
-}
-
-function showA2aSetupBubbles(result = null) {
-  const endpoints = Array.isArray(result?.endpoints) ? result.endpoints : [];
-  for (const endpoint of endpoints) {
-    showNodeBubble(endpoint.nodeId, result?.ok ? "A2A server ready" : "A2A setup failed", result?.ok ? "link" : "error");
-  }
-}
-
-async function prepareA2a(edge = {}) {
-  if (!edge?.id || a2aSetupInFlightEdgeIds.has(edge.id)) return null;
-  a2aSetupInFlightEdgeIds.add(edge.id);
-  renderInspector();
-  try {
-    const result = await actions().prepareTopologyA2aEdge?.(edge.id);
-    if (result) {
-      recordA2aSetupResult(result);
-      showA2aSetupBubbles(result);
-    }
-    return result || null;
-  } finally {
-    a2aSetupInFlightEdgeIds.delete(edge.id);
     renderInspector();
   }
 }
@@ -1148,168 +698,142 @@ function renderInspectorActionGroup(title = "", icon = "tune", bodyHtml = "") {
   `;
 }
 
+// State refreshes redraw the panel, so put the caret back where someone was typing.
+function setInspectorHtml(html) {
+  const focused = inspectorEl.contains(document.activeElement) ? document.activeElement : null;
+  const key = focused?.dataset?.messageKey ? `[data-message-key="${CSS.escape(focused.dataset.messageKey)}"]`
+    : focused?.matches?.("[data-topology-purpose]") ? `[data-topology-purpose="${CSS.escape(focused.dataset.topologyPurpose)}"]` : "";
+  const caret = key ? [focused.selectionStart, focused.selectionEnd] : null;
+  inspectorEl.innerHTML = html;
+  const next = key ? inspectorEl.querySelector(key) : null;
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  next.setSelectionRange(...caret);
+}
+
+function actionButton({ action, icon, label, enabled = true, busy = false, tone = "" }) {
+  return `
+    <button class="button${tone ? ` ${tone}` : ""}" type="button" data-topology-action="${action}"${enabled && !busy ? "" : " disabled"}>
+      <span class="material-symbols-outlined${busy ? " dm-icon-spin" : ""}" aria-hidden="true">${busy ? "progress_activity" : icon}</span>
+      <span>${escapeHtml(label)}</span>
+    </button>
+  `;
+}
+
+function renderEdgeInspector(edge = {}) {
+  const connected = edge.status === "connected";
+  const connecting = connectingEdgeIds.has(edge.id);
+  const probing = probeInFlightEdgeIds.has(edge.id);
+  const { source, target } = edgeEndpointNodes(edge);
+  const sourceLabel = edgeEndpointLabel(edge, "source");
+  const targetLabel = edgeEndpointLabel(edge, "target");
+  const isLocal = edge.mode === "local_network";
+  return `
+    <div class="dm-topology-inspector-header">
+      <span class="material-symbols-outlined" aria-hidden="true">conversion_path</span>
+      <div>
+        <h2>${escapeHtml(sourceLabel)} &rarr; ${escapeHtml(targetLabel)}</h2>
+        <p>${escapeHtml(connecting ? "Connecting..." : connected ? "Connected" : edgeStatusLabel(edge))}</p>
+      </div>
+    </div>
+    ${renderDelegationNote(edge)}
+    ${renderProbeDetails(edge)}
+    ${renderMessageComposerForEdge(edge)}
+    <div class="dm-topology-control-groups">
+      ${renderInspectorActionGroup("Link", "lan", `
+        ${isLocal && !edge.canDisconnect ? actionButton({ action: "connect", icon: "lan", label: "Connect", enabled: edge.canConnect, busy: connecting, tone: "confirm" }) : ""}
+        ${isLocal && edge.canDisconnect ? actionButton({ action: "probe", icon: "wifi_tethering", label: "Test", enabled: connected, busy: probing }) : ""}
+        ${isLocal && edge.canDisconnect ? actionButton({ action: "disconnect", icon: "link_off", label: "Disconnect" }) : ""}
+        ${actionButton({ action: "delete-edge", icon: "delete", label: "Delete link", enabled: !connecting, tone: "danger" })}
+      `)}
+      ${renderInspectorActionGroup("Instances", "open_in_new", `
+        ${actionButton({ action: "open-source", icon: "open_in_new", label: `Open ${sourceLabel}`, enabled: canOpenTopologyNode(source) })}
+        ${actionButton({ action: "open-target", icon: "open_in_new", label: `Open ${targetLabel}`, enabled: canOpenTopologyNode(target) })}
+      `)}
+    </div>
+  `;
+}
+
+function renderNodeInspector(node = {}) {
+  const role = node.role || "peer";
+  const canUseLocalActions = node.kind === "local" && node.available !== false && !!node.containerId;
+  return `
+    <div class="dm-topology-inspector-header">
+      <span class="material-symbols-outlined" aria-hidden="true">${node.kind === "remote" ? "public" : "deployed_code"}</span>
+      <div>
+        <h2>${escapeHtml(node.label || "Instance")}</h2>
+        <p>${escapeHtml(node.kind === "remote" ? "Remote Instance" : node.state || "Local Instance")}</p>
+      </div>
+    </div>
+    <label class="dm-field dm-topology-role-field">
+      <span>Role</span>
+      <select class="dm-text-input" data-topology-role>
+        ${["peer", "coordinator", "worker", "tool"].map((option) =>
+          `<option value="${option}"${option === role ? " selected" : ""}>${option}</option>`
+        ).join("")}
+      </select>
+    </label>
+    <label class="dm-field dm-topology-role-field">
+      <span>Purpose</span>
+      <textarea class="dm-text-input dm-topology-message-input" rows="2" maxlength="200" placeholder="What should teammates send here?" data-topology-purpose="${escapeHtml(node.id)}">${escapeHtml(purposeDrafts.get(node.id) ?? node.purpose ?? "")}</textarea>
+    </label>
+    ${renderMessageComposerForNode(node)}
+    <div class="dm-topology-control-groups">
+      ${renderInspectorActionGroup("Instance", "deployed_code", `
+        ${actionButton({ action: "open-ui", icon: "open_in_new", label: "Open UI", enabled: node.available !== false, tone: "confirm" })}
+        ${actionButton({ action: "start", icon: "play_arrow", label: "Start", enabled: canUseLocalActions && node.state !== "running" })}
+        ${actionButton({ action: "clone", icon: "content_copy", label: "Clone", enabled: canUseLocalActions })}
+      `)}
+    </div>
+  `;
+}
+
 function renderInspector() {
   if (!inspectorEl) return;
   const node = findTopologyNode(currentState, selectedNodeId);
   const edge = findTopologyEdge(currentState, selectedEdgeId);
-
-  if (edge) {
-    const hasConnection = !!edge.connection;
-    const isProbing = probeInFlightEdgeIds.has(edge.id);
-    const isPreparingA2a = a2aSetupInFlightEdgeIds.has(edge.id);
-    const { source, target } = edgeEndpointNodes(edge);
-    const sourceLabel = edgeEndpointLabel(edge, "source");
-    const targetLabel = edgeEndpointLabel(edge, "target");
-    inspectorEl.innerHTML = `
-      <div class="dm-topology-inspector-header">
-        <span class="material-symbols-outlined" aria-hidden="true">conversion_path</span>
-        <div>
-          <h2>${escapeHtml(edge.label || "Topology link")}</h2>
-          <p>${escapeHtml(edgeStatusLabel(edge))}</p>
-        </div>
-      </div>
-      ${renderConnectionDetails(edge)}
-      ${renderProbeDetails(edge)}
-      ${renderA2aSetupDetails(edge)}
-      ${renderMessageComposerForEdge(edge)}
-      <div class="dm-topology-control-groups">
-        ${renderInspectorActionGroup("A2A", "hub", `
-          <button class="button" type="button" data-topology-action="copy-a2a"${hasConnection ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
-            <span>Copy setup</span>
-          </button>
-          <button class="button" type="button" data-topology-action="probe"${hasConnection && edge.status === "connected" && !isProbing ? "" : " disabled"}>
-            <span class="material-symbols-outlined${isProbing ? " dm-icon-spin" : ""}" aria-hidden="true">${isProbing ? "progress_activity" : "wifi_tethering"}</span>
-            <span>${isProbing ? "Testing..." : "Test A2A"}</span>
-          </button>
-          <button class="button" type="button" data-topology-action="prepare-a2a"${hasConnection && edge.status === "connected" && !isPreparingA2a ? "" : " disabled"}>
-            <span class="material-symbols-outlined${isPreparingA2a ? " dm-icon-spin" : ""}" aria-hidden="true">${isPreparingA2a ? "progress_activity" : "verified"}</span>
-            <span>${isPreparingA2a ? "Enabling..." : "Enable A2A"}</span>
-          </button>
-        `)}
-        ${renderInspectorActionGroup("Instances", "open_in_new", `
-          <button class="button" type="button" data-topology-action="open-source"${canOpenTopologyNode(source) ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
-            <span>Open ${escapeHtml(sourceLabel)}</span>
-          </button>
-          <button class="button" type="button" data-topology-action="open-target"${canOpenTopologyNode(target) ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
-            <span>Open ${escapeHtml(targetLabel)}</span>
-          </button>
-        `)}
-        ${renderInspectorActionGroup("Link", "lan", `
-          <button class="button confirm" type="button" data-topology-action="connect"${edge.canConnect ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">lan</span>
-            <span>Connect locally</span>
-          </button>
-          <button class="button" type="button" data-topology-action="disconnect"${edge.canDisconnect ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">link_off</span>
-            <span>Disconnect</span>
-          </button>
-          <button class="button danger" type="button" data-topology-action="delete-edge">
-            <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-            <span>Delete link</span>
-          </button>
-        `)}
-      </div>
-    `;
-    return;
-  }
-
-  if (node) {
-    const role = node.role || "peer";
-    const canUseLocalActions = node.kind === "local" && node.available !== false && !!node.containerId;
-    inspectorEl.innerHTML = `
-      <div class="dm-topology-inspector-header">
-        <span class="material-symbols-outlined" aria-hidden="true">${node.kind === "remote" ? "public" : "deployed_code"}</span>
-        <div>
-          <h2>${escapeHtml(node.label || "Instance")}</h2>
-          <p>${escapeHtml(node.kind === "remote" ? "Remote Instance" : node.state || "Local Instance")}</p>
-        </div>
-      </div>
-      <label class="dm-field dm-topology-role-field">
-        <span>Role</span>
-        <select class="dm-text-input" data-topology-role>
-          ${["peer", "coordinator", "worker", "tool"].map((option) =>
-            `<option value="${option}"${option === role ? " selected" : ""}>${option}</option>`
-          ).join("")}
-        </select>
-      </label>
-      ${renderMessageComposerForNode(node)}
-      <div class="dm-topology-control-groups">
-        ${renderInspectorActionGroup("Instance", "deployed_code", `
-          <button class="button confirm" type="button" data-topology-action="open-ui"${node.available === false ? " disabled" : ""}>
-            <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
-            <span>Open UI</span>
-          </button>
-          <button class="button" type="button" data-topology-action="start"${canUseLocalActions ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-            <span>Start</span>
-          </button>
-          <button class="button" type="button" data-topology-action="clone"${canUseLocalActions ? "" : " disabled"}>
-            <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
-            <span>Clone</span>
-          </button>
-        `)}
-      </div>
-    `;
-    return;
-  }
-
-  inspectorEl.innerHTML = `
+  setInspectorHtml(edge ? renderEdgeInspector(edge) : node ? renderNodeInspector(node) : `
     <div class="dm-topology-inspector-empty">
       <span class="material-symbols-outlined" aria-hidden="true">ads_click</span>
       <strong>Select a node or link</strong>
     </div>
-  `;
+  `);
+}
+
+async function saveNodeProfile(patch = {}) {
+  const node = findTopologyNode(currentState, selectedNodeId);
+  if (!node) return;
+  const profile = { role: node.role || "peer", purpose: node.purpose || "", ...patch };
+  if (await actions().setTopologyNodeProfile?.(node.id, profile)) purposeDrafts.delete(node.id);
 }
 
 async function handleInspectorAction(action) {
   const node = findTopologyNode(currentState, selectedNodeId);
   const edge = findTopologyEdge(currentState, selectedEdgeId);
   if (action === "connect" && edge) {
-    const ok = await actions().connectTopologyEdge?.(edge.id);
-    if (ok) {
-      showEdgeBubbles(edge, "A2A link ready", "A2A link ready", "link");
-      await runEdgeProbe(edge);
-    }
+    await connectEdge(edge);
     return;
   }
   if (action === "probe" && edge) {
     await runEdgeProbe(edge);
     return;
   }
-  if (action === "prepare-a2a" && edge) {
-    await prepareA2a(edge);
-    return;
-  }
-  if ((action === "message-source-target" || action === "message-target-source") && edge) {
-    const fromSource = action === "message-source-target";
-    const sourceNodeId = fromSource ? edge.source : edge.target;
-    const targetNodeId = fromSource ? edge.target : edge.source;
+  if (action === "message-edge" && edge) {
     await sendInspectorMessage(
-      { edgeId: edge.id, sourceNodeId, targetNodeId },
+      { edgeId: edge.id, sourceNodeId: edge.source, targetNodeId: edge.target },
       messageDraftKey("edge", edge.id),
-      messageResultKey(edge.id, sourceNodeId, targetNodeId)
+      messageResultKey(edge.id, edge.source, edge.target)
     );
     return;
   }
   if (action === "disconnect" && edge) {
-    const ok = await actions().disconnectTopologyEdge?.(edge.id);
-    if (ok) showEdgeBubbles(edge, "Link paused", "Link paused", "info");
+    edgeProbeResults.delete(edge.id);
+    await actions().disconnectTopologyEdge?.(edge.id);
     return;
   }
   if (action === "delete-edge" && edge) {
     selectedEdgeId = "";
     await actions().deleteTopologyEdge?.(edge.id);
-    return;
-  }
-  if (action === "copy-a2a" && edge) {
-    const text = a2aSetupText(edge);
-    if (text) {
-      await copyText(text, "A2A setup");
-      showEdgeBubbles(edge, "A2A details copied", "A2A details copied", "link");
-    }
     return;
   }
   if ((action === "open-source" || action === "open-target") && edge) {
@@ -1352,53 +876,22 @@ function bindControls() {
   newNodeBtn?.addEventListener("click", openNewNodeDialog);
   linkBtn?.addEventListener("click", toggleLinkMode);
   fitBtn?.addEventListener("click", fitGraph);
-  activityEl?.addEventListener("mouseenter", () => window.clearTimeout(activityCloseTimer));
-  activityEl?.addEventListener("mouseleave", () => hideActivityPreviewSoon(activityNodeId));
-  activityEl?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const closeButton = event.target?.closest?.("[data-activity-close]");
-    if (closeButton) {
-      hideActivityPreview();
-      return;
-    }
-    const refreshButton = event.target?.closest?.("[data-activity-refresh]");
-    if (refreshButton) {
-      refreshActivityPreview(activityNodeId);
-      return;
-    }
-    const expandButton = event.target?.closest?.("[data-activity-expand]");
-    if (expandButton) {
-      activityExpanded = !activityExpanded;
-      renderActivityPreview();
-      return;
-    }
-    const eventButton = event.target?.closest?.("[data-activity-event-key]");
-    if (eventButton) {
-      const key = eventButton.dataset.activityEventKey || "";
-      selectedActivityEventKey = selectedActivityEventKey === key ? "" : key;
-      if (selectedActivityEventKey) activityExpanded = true;
-      renderActivityPreview();
-    }
-  });
   inspectorEl?.addEventListener("click", (event) => {
-    const copyButton = event.target?.closest?.("[data-copy-value]");
-    if (copyButton) {
-      copyText(copyButton.dataset.copyValue || "", copyButton.dataset.copyLabel || "Value");
-      return;
-    }
     const button = event.target?.closest?.("[data-topology-action]");
     if (!button) return;
     handleInspectorAction(button.dataset.topologyAction || "");
   });
   inspectorEl?.addEventListener("input", (event) => {
-    const messageInput = event.target?.closest?.("[data-topology-message-text]");
-    if (!messageInput) return;
-    messageDrafts.set(messageInput.dataset.messageKey || "", messageInput.value || "");
+    const input = event.target;
+    if (input?.matches?.("[data-topology-message-text]")) messageDrafts.set(input.dataset.messageKey || "", input.value);
+    if (input?.matches?.("[data-topology-purpose]")) purposeDrafts.set(input.dataset.topologyPurpose, input.value);
   });
   inspectorEl?.addEventListener("change", (event) => {
-    const roleSelect = event.target?.closest?.("[data-topology-role]");
-    if (!roleSelect || !selectedNodeId) return;
-    actions().setTopologyNodeRole?.(selectedNodeId, roleSelect.value || "peer");
+    const input = event.target;
+    if (input?.matches?.("[data-topology-role]")) saveNodeProfile({ role: input.value });
+    if (input?.matches?.("[data-topology-purpose]") && input.dataset.topologyPurpose === selectedNodeId) {
+      saveNodeProfile({ purpose: input.value });
+    }
   });
 }
 
@@ -1416,8 +909,7 @@ function init() {
         cy.resize();
         renderGraph();
         updateBubblePositions();
-        updateActivityPreviewPosition();
-      }
+          }
     }, 0);
   });
   renderGraph();

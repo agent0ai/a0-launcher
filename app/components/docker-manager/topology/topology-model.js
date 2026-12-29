@@ -35,13 +35,13 @@ function nodeSubtitle(node = {}) {
 
 function edgeStatusLabel(edge = {}) {
   const status = typeof edge.status === "string" ? edge.status : "";
-  if (status === "connected") return "Connected";
+  if (status === "connected") return "Delegates to";
   if (status === "metadata") return "Reference";
   if (status === "missing_endpoint") return "Missing endpoint";
   if (status === "missing_network") return "Network missing";
   if (status === "network_conflict") return "Name conflict";
   if (status === "not_attached") return "Not attached";
-  return edge.mode === "local_network" ? "Ready" : "Reference";
+  return edge.mode === "local_network" ? "Not connected" : "Reference";
 }
 
 function edgeClasses(edge = {}) {
@@ -173,125 +173,8 @@ function activeTopologyNodeIdsFromTabs(state = {}) {
   return [...byNodeId.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 }
 
-function stripActivityAnsi(value) {
-  return String(value || "")
-    .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
-    .replace(/\[(?:\d{1,3}(?:;\d{1,3})*)?m/g, "");
-}
-
-function cleanActivityLine(value) {
-  return stripActivityAnsi(value)
-    .replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/, "")
-    .replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:,\d+)?\s+/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function activityTime(value) {
-  const raw = stripActivityAnsi(value);
-  let match = raw.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+/);
-  if (match) return match[2];
-  match = raw.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})(?:,\d+)?\s+/);
-  return match ? match[2] : "";
-}
-
-function activityDetail(value, max = 180) {
-  return String(value || "").trim().replace(/\s+/g, " ").slice(0, max);
-}
-
-function activityEvent(kind, title, detail, text, line) {
-  const full = activityDetail(text, 900);
-  return {
-    kind,
-    title,
-    detail: detail === "" ? "" : activityDetail(detail || full, 180),
-    full,
-    time: activityTime(line)
-  };
-}
-
-function activityEventFromLine(line = "") {
-  const text = cleanActivityLine(line);
-  if (!text) return null;
-  if (/^(Runtime|Session|Reset):\s/i.test(text)) return null;
-  if (/^[-=#]{4,}/.test(text)) return null;
-  if (/^\(?venv\)?\s+root@/i.test(text)) return null;
-  if (/^(INFO|DEBUG):?\s+.*\b(WebSocket|socket\.io)\b/i.test(text)) return null;
-  if (/\b(WebSocket disconnected|reaped unknown pid|namespace=\/ws|socket\.io)\b/i.test(text)) return null;
-  if (/^[{}\][,\s]+$/.test(text)) return null;
-  if (/^"[A-Za-z_][A-Za-z0-9_ -]*"\s*:\s*/.test(text)) return null;
-
-  let match = text.match(/\[A2A\]\s+Processing task\s+([a-f0-9-]+)/i);
-  if (match) {
-    return activityEvent("a2a", "A2A task started", match[1].slice(0, 8), text, line);
-  }
-
-  match = text.match(/\[A2A\]\s+Completed task\s+([a-f0-9-]+)/i);
-  if (match) {
-    return activityEvent("done", "A2A task completed", match[1].slice(0, 8), text, line);
-  }
-
-  match = text.match(/\[A2A\]\s+Error processing task\s+([a-f0-9-]+):?\s*(.*)$/i);
-  if (match) {
-    return activityEvent("error", "A2A task failed", match[2] || match[1].slice(0, 8), text, line);
-  }
-
-  match = text.match(/(?:^|:\s*)Using tool '([^']+)'/i);
-  if (match) {
-    return activityEvent("tool", "Using tool", match[1], text, line);
-  }
-
-  match = text.match(/(?:^|:\s*)Response from tool '([^']+)'/i);
-  if (match) {
-    return activityEvent("response", "Tool response", match[1], text, line);
-  }
-
-  match = text.match(/(?:^|:\s*)Code:\s*(.+)$/i);
-  if (match) {
-    return activityEvent("code", "Executing code", match[1], text, line);
-  }
-
-  if (/Remote user message/i.test(text)) {
-    return activityEvent("message", "Remote user message", "", text, line);
-  }
-
-  if (/Detected shell prompt/i.test(text)) {
-    return activityEvent("shell", "Shell ready", "", text, line);
-  }
-
-  if (/\b(Error|Traceback|Exception|failed)\b/i.test(text)) {
-    return activityEvent("error", "Runtime event", text, text, line);
-  }
-
-  match = text.match(/^A0:\s*(.+)$/i);
-  if (match) {
-    return activityEvent("message", "Agent output", match[1], text, line);
-  }
-
-  if (text.length < 12 || text.length > 260) return null;
-  return activityEvent("log", "Runtime log", text, text, line);
-}
-
-function activityEventsFromLogs(logs = {}, limit = 8) {
-  const lines = Array.isArray(logs?.lines) ? logs.lines : [];
-  const events = [];
-  let lastKey = "";
-
-  for (const entry of lines) {
-    const event = activityEventFromLine(typeof entry === "string" ? entry : entry?.line);
-    if (!event) continue;
-    const key = `${event.kind}:${event.title}:${event.detail}`;
-    if (key === lastKey) continue;
-    lastKey = key;
-    events.push(event);
-  }
-
-  return events.slice(-Math.max(1, Math.min(20, Number(limit) || 8))).reverse();
-}
-
 export {
   activeTopologyNodeIdsFromTabs,
-  activityEventsFromLogs,
   edgeStatusLabel,
   findTopologyEdge,
   findTopologyNode,

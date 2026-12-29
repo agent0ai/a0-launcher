@@ -1542,6 +1542,11 @@ function isAllowedHttpUrl(value) {
   return isAllowedRemoteInstanceUrl(value);
 }
 
+// Names, purposes and replies are written by people and agents in any language.
+function cleanDisplayText(value, maxLength) {
+  return String(value || '').replace(/[^\P{Cc}\n]/gu, ' ').trim().slice(0, maxLength);
+}
+
 function sanitizeTopologyProbeResult(result) {
   if (!isPlainObject(result)) return null;
 
@@ -1649,52 +1654,9 @@ function sanitizeTopologyMessageResult(result) {
     taskId: cleanText(result.taskId, 180),
     state: cleanText(result.state, 80),
     contextId: cleanText(result.contextId, 180),
-    response: cleanText(result.response, 500),
-    error: cleanText(result.error, 500),
+    response: cleanDisplayText(result.response, 4000),
+    error: cleanDisplayText(result.error, 500),
     sentAt: cleanText(result.sentAt, 40)
-  };
-}
-
-function sanitizeTopologyA2aSetupResult(result) {
-  if (!isPlainObject(result)) return null;
-
-  const cleanText = (value, maxLength = 180) => String(value || '')
-    .trim()
-    .replace(/[^\x20-\x7E]/g, '')
-    .slice(0, maxLength);
-  const cleanNodeId = (value) => {
-    const id = cleanText(value, 180);
-    const index = id.indexOf(':');
-    if (index <= 0) return '';
-    const kind = id.slice(0, index);
-    const raw = id.slice(index + 1);
-    if (kind === 'local' && /^[a-f0-9]{1,128}$/i.test(raw)) return `local:${raw}`;
-    return '';
-  };
-  const cleanEdgeId = (value) => {
-    const id = cleanText(value, 120);
-    return id && /^[A-Za-z0-9_.:-]+$/.test(id) ? id : '';
-  };
-  const edgeId = cleanEdgeId(result.edgeId);
-  if (!edgeId) return null;
-  const endpoints = [];
-  for (const endpoint of Array.isArray(result.endpoints) ? result.endpoints : []) {
-    if (!isPlainObject(endpoint)) continue;
-    const nodeId = cleanNodeId(endpoint.nodeId);
-    if (!nodeId) continue;
-    endpoints.push({
-      nodeId,
-      alias: cleanText(endpoint.alias, 120),
-      displayUrl: cleanText(endpoint.displayUrl, 240),
-      enabled: endpoint.enabled === true
-    });
-    if (endpoints.length >= 2) break;
-  }
-  return {
-    edgeId,
-    ok: result.ok === true && endpoints.length === 2 && endpoints.every((endpoint) => endpoint.enabled),
-    preparedAt: cleanText(result.preparedAt, 40),
-    endpoints
   };
 }
 
@@ -4603,8 +4565,9 @@ function sanitizeDockerManagerState(state) {
     const node = {
       id,
       kind,
-      label: cleanTopologyText(nodeIn.label, 120) || (kind === 'local' ? 'Local Instance' : 'Remote Instance'),
+      label: cleanDisplayText(nodeIn.label, 120) || (kind === 'local' ? 'Local Instance' : 'Remote Instance'),
       role: typeof nodeIn.role === 'string' && allowedTopologyRoles.has(nodeIn.role) ? nodeIn.role : 'peer',
+      purpose: cleanDisplayText(nodeIn.purpose, 200),
       available: nodeIn.available !== false
     };
     const position = cleanTopologyPosition(nodeIn.position);
@@ -4661,23 +4624,6 @@ function sanitizeDockerManagerState(state) {
           if (nodeId && alias) aliases[nodeId] = alias;
         }
         if (Object.keys(aliases).length) connection.aliases = aliases;
-      }
-      if (Array.isArray(edgeIn.connection.hints)) {
-        const hints = [];
-        for (const hintIn of edgeIn.connection.hints) {
-          if (!isPlainObject(hintIn)) continue;
-          const nodeId = cleanTopologyNodeId(hintIn.nodeId);
-          const alias = cleanTopologyText(hintIn.alias, 120);
-          if (!nodeId || !alias) continue;
-          const hint = { nodeId, alias };
-          const internalUrl = cleanTopologyText(hintIn.internalUrl, 240);
-          const a2aEndpoint = cleanTopologyText(hintIn.a2aEndpoint, 240);
-          if (/^https?:\/\/[A-Za-z0-9_.-]+(?::[0-9]{1,5})?\//.test(internalUrl)) hint.internalUrl = internalUrl;
-          if (/^https?:\/\/[A-Za-z0-9_.-]+(?::[0-9]{1,5})?\//.test(a2aEndpoint)) hint.a2aEndpoint = a2aEndpoint;
-          hints.push(hint);
-          if (hints.length >= 8) break;
-        }
-        if (hints.length) connection.hints = hints;
       }
       if (Object.keys(connection).length) edge.connection = connection;
     }
@@ -5688,17 +5634,6 @@ ipcMain.handle('docker-manager:probeTopologyEdge', async (_event, body) => {
   }
 });
 
-ipcMain.handle('docker-manager:prepareTopologyA2aEdge', async (_event, body) => {
-  try {
-    if (!isPlainObject(body)) return dockerManager.toErrorResponse({ code: 'INVALID_INPUT', message: 'Invalid request' });
-    const edgeId = typeof body.edgeId === 'string' ? body.edgeId : '';
-    const result = sanitizeTopologyA2aSetupResult(await dockerManager.prepareTopologyA2aEdge(edgeId));
-    return result || dockerManager.toErrorResponse({ code: 'INVALID_TOPOLOGY_A2A_SETUP', message: 'Invalid topology A2A setup result' });
-  } catch (error) {
-    return dockerManager.toErrorResponse(error);
-  }
-});
-
 ipcMain.handle('docker-manager:sendTopologyMessage', async (_event, body) => {
   try {
     if (!isPlainObject(body)) return dockerManager.toErrorResponse({ code: 'INVALID_INPUT', message: 'Invalid request' });
@@ -5726,12 +5661,14 @@ ipcMain.handle('docker-manager:disconnectTopologyEdge', async (_event, body) => 
   }
 });
 
-ipcMain.handle('docker-manager:setTopologyNodeRole', async (_event, body) => {
+ipcMain.handle('docker-manager:setTopologyNodeProfile', async (_event, body) => {
   try {
     if (!isPlainObject(body)) return dockerManager.toErrorResponse({ code: 'INVALID_INPUT', message: 'Invalid request' });
     const nodeId = typeof body.nodeId === 'string' ? body.nodeId : '';
-    const role = typeof body.role === 'string' ? body.role : '';
-    const topology = await dockerManager.setTopologyNodeRole(nodeId, role);
+    const topology = await dockerManager.setTopologyNodeProfile(nodeId, {
+      role: typeof body.role === 'string' ? body.role : '',
+      purpose: typeof body.purpose === 'string' ? body.purpose : ''
+    });
     return sanitizeDockerManagerState({ topology }).topology;
   } catch (error) {
     return dockerManager.toErrorResponse(error);
