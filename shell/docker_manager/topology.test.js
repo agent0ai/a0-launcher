@@ -8,6 +8,7 @@ const {
   topologyAliasForContainer,
   topologyConnectionHints,
   topologyProbeRequestsForEdge,
+  runTopologyProbeRequest,
   topologyMessagePayload,
   normalizeTopologyMessageResult,
   publicA2aSetupResult,
@@ -178,15 +179,15 @@ test('topologyProbeRequestsForEdge probes both tokenized A2A agent-card directio
       fromNodeId: 'local:abcdef',
       toNodeId: 'local:123456',
       fromContainerId: 'abcdef',
-      url: 'http://a0-123456/a2a/t-target-token/.well-known/agent.json',
-      displayUrl: 'http://a0-123456/a2a/t-...oken/.well-known/agent.json'
+      url: 'http://a0-123456/a2a/t-target-token/.well-known/agent-card.json',
+      displayUrl: 'http://a0-123456/a2a/t-...oken/.well-known/agent-card.json'
     },
     {
       fromNodeId: 'local:123456',
       toNodeId: 'local:abcdef',
       fromContainerId: '123456',
-      url: 'http://a0-abcdef/a2a/t-source-token/.well-known/agent.json',
-      displayUrl: 'http://a0-abcdef/a2a/t-...oken/.well-known/agent.json'
+      url: 'http://a0-abcdef/a2a/t-source-token/.well-known/agent-card.json',
+      displayUrl: 'http://a0-abcdef/a2a/t-...oken/.well-known/agent-card.json'
     }
   ]);
 });
@@ -211,6 +212,17 @@ test('topologyProbeRequestsForEdge does not fall back to plain web roots for A2A
   });
 
   assert.deepEqual(requests, []);
+});
+
+test('an A2A test passes only when the agent card is served', async () => {
+  const probe = (statusCode) => runTopologyProbeRequest(
+    { probeHttpFromContainer: async () => ({ reachable: true, statusCode, elapsedMs: 1 }) },
+    { fromNodeId: 'local:a', toNodeId: 'local:b', fromContainerId: 'a', url: 'http://a0-b/a2a/t-x/.well-known/agent-card.json' }
+  );
+  assert.equal((await probe(200)).ok, true);
+  const missing = await probe(404);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'HTTP 404');
 });
 
 test('publicA2aSetupResult redacts tokenized A2A URLs', () => {

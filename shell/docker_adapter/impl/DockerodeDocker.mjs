@@ -726,6 +726,10 @@ try:
     if not isinstance(result, dict):
         emit(False, status, response_text=response_text, response_json=response_json, error="A2A response missing result")
         sys.exit(0)
+    # A2A 1.0 wraps the task of message/send; tasks/get returns it bare.
+    if isinstance(result.get("task"), dict):
+        result = result["task"]
+        response_json = {"result": result}
     task_id = result.get("id") or ""
     context_id = result.get("contextId") or result.get("context_id") or ""
     state = (result.get("status") or {}).get("state") if isinstance(result.get("status"), dict) else ""

@@ -4903,7 +4903,7 @@ function a2aAgentCardUrl(value) {
   try {
     const url = new URL(text);
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return '';
-    url.pathname = `${url.pathname.replace(/\/+$/u, '')}/.well-known/agent.json`;
+    url.pathname = `${url.pathname.replace(/\/+$/u, '')}/.well-known/agent-card.json`;
     url.search = '';
     url.hash = '';
     return url.href;
@@ -5479,15 +5479,16 @@ async function runTopologyProbeRequest(docker, request) {
     const result = await docker.probeHttpFromContainer(request.fromContainerId, request.url, {
       timeoutMs: 3500
     });
-    const reachable = result?.reachable === true;
+    const statusCode = Number(result?.statusCode) || null;
+    const ready = result?.reachable === true && statusCode === 200;
     return {
       fromNodeId: request.fromNodeId,
       toNodeId: request.toNodeId,
       url: request.displayUrl || redactTokenizedA2aUrl(request.url),
-      ok: reachable,
-      statusCode: Number.isFinite(Number(result?.statusCode)) ? Number(result.statusCode) : null,
+      ok: ready,
+      statusCode,
       elapsedMs: Number.isFinite(Number(result?.elapsedMs)) ? Math.max(0, Math.floor(Number(result.elapsedMs))) : null,
-      error: reachable ? '' : String(result?.error || 'No response').slice(0, 300),
+      error: ready ? '' : String(result?.error || (statusCode ? `HTTP ${statusCode}` : 'No response')).slice(0, 300),
       probedAt: startedAt
     };
   } catch (error) {
@@ -7808,6 +7809,7 @@ module.exports = {
     topologyAliasForContainer,
     topologyConnectionHints,
     topologyProbeRequestsForEdge,
+    runTopologyProbeRequest,
     topologyMessagePayload,
     normalizeTopologyMessageResult,
     publicA2aSetupResult,
