@@ -32,6 +32,13 @@ test('Instance tabs stay neutral: the colour of an Instance belongs to its card'
   assert.doesNotMatch(css, /\.dm-instance-tab[^{}]*\{[^}]*--dm-version/);
 });
 
+test('dialogs of the page start below the strip of open tabs, and size themselves to what is left', () => {
+  assert.match(css, /body\.dm-instance-home-active \{\s*--dm-page-top: var\(--dm-tab-strip-h\);/);
+  assert.match(css, /\.dm-dialog-backdrop \{[^}]*inset: var\(--dm-page-top, 0\) 0 0;/);
+  assert.match(css, /\.dm-dialog \{[^}]*max-height: min\([^;]*100%\);/);
+  assert.doesNotMatch(css, /dialog \{[^}]*100vh/);
+});
+
 test('nothing decorates: no gradients, capitals, tracking, catch-all transitions, or growing buttons', () => {
   assert.doesNotMatch(css, /gradient\(|text-transform\s*:\s*uppercase|letter-spacing|transition\s*:\s*all|scale\(1\.\d/);
 });

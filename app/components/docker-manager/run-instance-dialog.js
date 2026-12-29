@@ -259,18 +259,27 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
   dialog.className = "dm-dialog-backdrop";
   dialog.setAttribute("role", "presentation");
 
-  const versionField = includeVersionPicker ? `
+  const nameField = `
+            <div class="dm-field">
+              <label for="activateInstanceName">Instance name</label>
+              <input id="activateInstanceName" class="dm-text-input" type="text" maxlength="64" autocomplete="off">
+            </div>`;
+  const identityFields = includeVersionPicker ? `
         <div class="dm-field">
-          <label for="activateInstanceVersion">Version</label>
-          <select id="activateInstanceVersion" class="dm-select">
-            ${versionOptionsHtml(choices, initialTag)}
-          </select>
+          <div class="dm-inline-field-grid">${nameField}
+            <div class="dm-field">
+              <label for="activateInstanceVersion">Version</label>
+              <select id="activateInstanceVersion" class="dm-select">
+                ${versionOptionsHtml(choices, initialTag)}
+              </select>
+            </div>
+          </div>
           <label id="activateChannelPullField" class="dm-checkbox-line dm-channel-pull-field hidden">
             <input id="activatePullChannel" type="checkbox">
             <span>Download a newer image first, if there is one</span>
           </label>
         </div>
-  ` : "";
+  ` : nameField;
 
   dialog.innerHTML = `
     <form class="dm-dialog is-wide" role="dialog" aria-modal="true" aria-labelledby="activateInstanceTitle">
@@ -279,11 +288,7 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
         ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body dm-run-instance-body">
-        <div class="dm-field">
-          <label for="activateInstanceName">Instance name</label>
-          <input id="activateInstanceName" class="dm-text-input" type="text" maxlength="64" autocomplete="off">
-        </div>
-        ${versionField}
+        ${identityFields}
         <div class="dm-field">
           <div class="dm-inline-field-grid">
             <div class="dm-field">

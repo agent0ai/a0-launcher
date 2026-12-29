@@ -53,6 +53,7 @@ body {
   /* Cards are containers, not controls; they match Agent Zero cards. */
   --dm-radius-card: 8px;
   --dm-page-gutter: 2rem;
+  --dm-tab-strip-h: 3rem;
   /* Settings and Diagnostics: one column, so every value stays near its label. */
   --dm-column: 48rem;
   --dm-scrollbar-w: 6px;
@@ -1850,7 +1851,7 @@ body {
 
 .dm-dialog-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--dm-page-top, 0) 0 0;
   z-index: 4100;
   display: flex;
   align-items: center;
@@ -1863,7 +1864,7 @@ body {
   display: flex;
   flex-direction: column;
   width: min(28rem, 100%);
-  max-height: min(46rem, calc(100vh - 2rem));
+  max-height: min(46rem, 100%);
   border: 1px solid var(--dm-card-border);
   border-radius: var(--dm-radius-card);
   background: var(--color-panel);
@@ -2449,6 +2450,7 @@ details[open] > .dm-runtime-details-summary::after {
 }
 
 .dm-runtime-gate-backdrop {
+  inset: 0;
   z-index: 5000;
 }
 
@@ -2461,6 +2463,7 @@ details[open] > .dm-runtime-details-summary::after {
 }
 
 .dm-operation-backdrop {
+  inset: 0;
   z-index: 4900;
 }
 
@@ -3138,8 +3141,13 @@ details[open] > .dm-runtime-details-summary::after {
   display: flex;
 }
 
+/* The strip of open tabs lies over the window, so the page and its dialogs start below it. */
+body.dm-instance-home-active {
+  --dm-page-top: var(--dm-tab-strip-h);
+}
+
 body.dm-instance-home-active .dm-page {
-  padding-top: 3rem;
+  padding-top: var(--dm-page-top);
 }
 
 .dm-instance-tabs.home-active {
@@ -3154,7 +3162,7 @@ body.dm-instance-home-active .dm-page {
   flex: 0 0 auto;
   align-items: center;
   gap: 0.25rem;
-  height: 3rem;
+  height: var(--dm-tab-strip-h);
   padding: 0 0.5rem;
   border-bottom: 1px solid var(--dm-card-border);
   overflow-x: auto;
@@ -3381,11 +3389,12 @@ body.dm-instance-home-active .dm-page {
 }
 
 .dm-host-access-dialog {
-  max-height: min(54rem, calc(100vh - 2rem));
+  max-height: min(54rem, 100%);
 }
 
 #instanceAppearanceDialog,
 #hostAccessDialog {
+  inset: 0;
   z-index: 4300;
 }
 
@@ -3694,10 +3703,6 @@ body.dm-instance-home-active .dm-page {
 }
 
 @media (max-width: 760px) {
-  body.dm-instance-home-active .dm-page {
-    padding-top: 3rem;
-  }
-
   .dm-instance-tab {
     min-width: 7.5rem;
     max-width: 12rem;
