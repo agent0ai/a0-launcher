@@ -23,6 +23,11 @@ test('startup keeps splash timing bounded and remote freshness off the critical 
   assert.match(rendererSource, /dockerManagerAPI\?\.refresh\?\.\(\{ forceRefresh: true \}\)/);
 });
 
+test('coming back to the Launcher refreshes it without forcing the catalog', () => {
+  assert.match(rendererSource, /addEventListener\("focus", \(\) => \{\s+if \(store\.loading [^\n]+return;\s+refresh\(\{ forceRefresh: false, recheckRuntime: true, quiet: true \}\)/);
+  assert.match(mainSource, /recheckRuntime = isPlainObject\(body\) && body\.recheckRuntime === true/);
+});
+
 test('available launcher update shows actions without redundant status copy', () => {
   assert.match(loadingSource, /statusEl\.hidden = state === 'update-available'/);
   assert.match(loadingSource, /body\.requires-action \.status:not\(\[hidden\]\)/);

@@ -2645,6 +2645,8 @@ async function buildDerivedState(options = {}) {
 async function refreshDockerManager(options = {}) {
   const forceRefresh = !!options.forceRefresh;
   const requestSequence = ++_refreshRequestSequence;
+  // A runtime may have started, stopped, or moved since it was found; the remote caches stay valid.
+  if (options.recheckRuntime) await resetDocker();
   const state = await buildDerivedState({ forceRefresh });
   if (requestSequence !== _refreshRequestSequence && _cachedState) return _cachedState;
 

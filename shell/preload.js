@@ -100,7 +100,10 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
   getState: () => ipcRenderer.invoke('docker-manager:getState'),
   refresh: (options = {}) => {
     const opts = options && typeof options === 'object' ? options : {};
-    return ipcRenderer.invoke('docker-manager:refresh', { forceRefresh: opts.forceRefresh !== false });
+    return ipcRenderer.invoke('docker-manager:refresh', {
+      forceRefresh: opts.forceRefresh !== false,
+      recheckRuntime: opts.recheckRuntime === true
+    });
   },
   installOrSync: (tag, options) => {
     const opts = options && typeof options === 'object' ? options : {};

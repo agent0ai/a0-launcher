@@ -4729,7 +4729,8 @@ ipcMain.handle('docker-manager:getState', async () => {
 ipcMain.handle('docker-manager:refresh', async (_event, body) => {
   try {
     const forceRefresh = !isPlainObject(body) || body.forceRefresh !== false;
-    const state = await dockerManager.refreshDockerManager({ forceRefresh });
+    const recheckRuntime = isPlainObject(body) && body.recheckRuntime === true;
+    const state = await dockerManager.refreshDockerManager({ forceRefresh, recheckRuntime });
     return sanitizeDockerManagerState(state);
   } catch (error) {
     return dockerManager.toErrorResponse(error);

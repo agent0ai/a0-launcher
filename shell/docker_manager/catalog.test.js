@@ -75,6 +75,7 @@ test('release catalog works without Docker and preserves cached/offline and reac
     getRemoteLayerSizes: async () => { throw Object.assign(new Error('Stop warmup'), { code: 'REGISTRY_RATE_LIMIT' }); }
   };
   t.mock.method(adapter, 'getDocker', async () => docker);
+  const resetDocker = t.mock.method(adapter, 'resetDocker', async () => {});
   t.mock.method(console, 'error', () => {});
   delete require.cache[managerPath];
   const manager = require('./index');
@@ -102,4 +103,9 @@ test('release catalog works without Docker and preserves cached/offline and reac
     }
   }
   assert.equal(releaseRequests.length, 10);
+
+  assert.equal(resetDocker.mock.callCount(), 0);
+  await manager.refreshDockerManager({ recheckRuntime: true });
+  assert.equal(resetDocker.mock.callCount(), 1);
+  assert.equal(releaseRequests.at(-1).forceRefresh, false, 'looking for a runtime again keeps the release cache');
 });

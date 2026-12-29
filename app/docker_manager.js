@@ -572,9 +572,12 @@ async function loadMeta() {
   }
 }
 
+let lastRefreshAt = 0;
+
 async function refresh(options = {}) {
   const api = window.dockerManagerAPI;
   const forceRefresh = options?.forceRefresh !== false;
+  const recheckRuntime = options?.recheckRuntime === true;
   let refreshedState = null;
   if (!api) {
     store.error = "Agent Zero controls are not available.";
@@ -584,18 +587,23 @@ async function refresh(options = {}) {
     return;
   }
 
-  store.loading = true;
+  lastRefreshAt = Date.now();
   store.error = "";
-  emitState();
+  if (!options?.quiet) {
+    store.loading = true;
+    emitState();
+  }
 
   try {
     const stateRequest = typeof api.refresh === "function"
-      ? api.refresh({ forceRefresh })
+      ? api.refresh({ forceRefresh, recheckRuntime })
       : typeof api.getState === "function" ? api.getState() : null;
     const [inventory, state] = await Promise.all([
       typeof api.getInventory === "function" ? api.getInventory() : null,
       stateRequest
     ]);
+    // The runtime may have stopped since it was found, so look for it again before reporting a failure.
+    if (isErrorResponse(state) && !forceRefresh && !recheckRuntime) return await refresh({ ...options, recheckRuntime: true });
 
     applyOnboarding(inventory);
     applyOnboarding(state);
@@ -2246,6 +2254,14 @@ function initSubscriptions() {
 
 }
 
+// Coming back to the Launcher shows what changed meanwhile: a runtime, or an Instance started from a terminal.
+function initReturnRefresh() {
+  window.addEventListener("focus", () => {
+    if (store.loading || store.progress?.status === "running" || Date.now() - lastRefreshAt < 10_000) return;
+    refresh({ forceRefresh: false, recheckRuntime: true, quiet: true });
+  });
+}
+
 function initNavigationRefresh() {
   window.addEventListener("dm:nav", (event) => {
     const detail = event?.detail && typeof event.detail === "object" ? event.detail : {};
@@ -2269,6 +2285,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   emitState();
   initSubscriptions();
   initNavigationRefresh();
+  initReturnRefresh();
   initResourceLinks();
   initInstanceTabBoundsObserver();
   if (typeof window.dockerManagerAPI?.getInstanceTabs === "function") {

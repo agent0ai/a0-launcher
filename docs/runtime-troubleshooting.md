@@ -14,7 +14,7 @@ docker context show
 echo "$DOCKER_HOST"
 ```
 
-If `DOCKER_HOST` points at an old or missing socket, unset it and refresh the launcher:
+If `DOCKER_HOST` points at an old or missing socket, unset it and restart the launcher:
 
 ```bash
 unset DOCKER_HOST
@@ -24,7 +24,7 @@ Docker contexts are also reused when they point to a reachable Docker-compatible
 
 ## Docker Desktop
 
-On macOS or Windows, start Docker Desktop and wait until it reports that the engine is running. Then refresh the launcher.
+On macOS or Windows, start Docker Desktop and wait until it reports that the engine is running. Then come back to the launcher window: it looks for the runtime again on its own.
 
 On Linux, Docker Desktop uses a user socket such as:
 
@@ -83,7 +83,7 @@ When Docker Desktop is not installed, the launcher can use Colima with a dedicat
 
 Homebrew is not required for this launcher-managed path. When `colima`, `limactl`, or `docker` are missing, the launcher installs its own runtime components under its application data directory and starts Colima in user space. It should not ask for an administrator password just to create the `a0` profile.
 
-If Colima was installed outside the launcher, make sure `colima`, `limactl`, and `docker` are available on `PATH`, then refresh the launcher. To inspect the profile:
+If Colima was installed outside the launcher, make sure `colima`, `limactl`, and `docker` are available on `PATH`, then restart the launcher. To inspect the profile:
 
 ```bash
 colima list
