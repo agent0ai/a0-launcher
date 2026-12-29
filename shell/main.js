@@ -4547,7 +4547,7 @@ function sanitizeDockerManagerState(state) {
   };
   const allowedTopologyRoles = new Set(['peer', 'coordinator', 'worker', 'tool']);
   const allowedTopologyKinds = new Set(['local', 'remote']);
-  const allowedTopologyModes = new Set(['local_network', 'metadata']);
+  const allowedTopologyModes = new Set(['local_network', 'web', 'metadata']);
   const allowedTopologyStatuses = new Set(['ready', 'metadata', 'connected', 'missing_endpoint', 'missing_network', 'network_conflict', 'not_attached']);
   const topology = {
     version: 1,
@@ -4599,7 +4599,7 @@ function sanitizeDockerManagerState(state) {
       source,
       target,
       mode,
-      label: cleanTopologyText(edgeIn.label, 80) || (mode === 'local_network' ? 'Local link' : 'Reference link'),
+      label: cleanTopologyText(edgeIn.label, 80) || (mode === 'metadata' ? 'Reference link' : 'Link'),
       status: typeof edgeIn.status === 'string' && allowedTopologyStatuses.has(edgeIn.status)
         ? edgeIn.status
         : mode === 'metadata' ? 'metadata' : 'ready',

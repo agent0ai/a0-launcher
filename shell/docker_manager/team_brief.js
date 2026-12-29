@@ -1,3 +1,5 @@
+const { createHash } = require('node:crypto');
+
 // What an Instance is told about its team: a skill naming the teammates it may
 // delegate to, and one secret per teammate so access tokens never reach a model.
 const TEAM_SKILL_NAME = 'launcher-team';
@@ -18,19 +20,29 @@ function oneLine(value, maxLength) {
   return String(value || '').replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, maxLength);
 }
 
-function teamSecretKey(containerId) {
-  return `A0_TEAM_${String(containerId || '').slice(0, 12).toUpperCase()}`;
+function teamSecretKey(nodeId) {
+  const [kind, id] = String(nodeId || '').split(/:(.*)/su);
+  const key = kind === 'remote' ? createHash('sha256').update(id).digest('hex') : id;
+  return `A0_TEAM_${key.slice(0, 12).toUpperCase()}`;
+}
+
+// Where the source of a link finds its target: by network alias on this computer,
+// by web address when the target is remote.
+function teammateOrigin(edge, target) {
+  if (target?.kind === 'remote') return URL.canParse(target.url) ? new URL(target.url).origin : '';
+  const alias = edge?.connection?.aliases?.[target?.id];
+  return alias ? `http://${alias}` : '';
 }
 
 function teamForNode(topology, nodeId) {
   const nodes = new Map((topology?.nodes || []).map((node) => [node.id, node]));
   const self = nodes.get(nodeId);
-  const edges = (topology?.edges || []).filter((edge) => edge?.connection?.networkName);
+  const edges = (topology?.edges || []).filter((edge) => edge?.connection);
   const mates = (list, side) => list.map((edge) => {
     const node = nodes.get(edge[side]);
-    return node && !node.missing ? { ...node, alias: edge.connection.aliases?.[node.id] || '' } : null;
+    return node && !node.missing ? { ...node, origin: teammateOrigin(edge, node) } : null;
   }).filter(Boolean);
-  const delegates = mates(edges.filter((edge) => edge.source === nodeId), 'target').filter((mate) => mate.alias);
+  const delegates = mates(edges.filter((edge) => edge.source === nodeId), 'target').filter((mate) => mate.origin);
   const requesters = mates(edges.filter((edge) => edge.target === nodeId), 'source');
   return self && (delegates.length || requesters.length) ? { self, delegates, requesters } : null;
 }
@@ -68,7 +80,7 @@ function teamSkillMarkdown(team) {
       '',
       ...delegates.flatMap((mate) => [
         `- ${mateLine(mate)}`,
-        `  - \`agent_url\`: \`http://${mate.alias}/a2a/t-§§secret(${teamSecretKey(mate.containerId)})\``
+        `  - \`agent_url\`: \`${mate.origin}/a2a/t-§§secret(${teamSecretKey(mate.id)})\``
       ]),
       '',
       'Send work with the `a2a_chat` tool. If it is not in your tool list, load the `a2a-chat` skill first. Copy `agent_url` exactly as written, including the secret alias.',
@@ -111,5 +123,6 @@ module.exports = {
   mergeTeamSecrets,
   teamForNode,
   teamSecretKey,
-  teamSkillMarkdown
+  teamSkillMarkdown,
+  teammateOrigin
 };

@@ -474,12 +474,12 @@ function toggleLinkMode() {
 
 function renderDelegationNote(edge = {}) {
   const { source, target } = edgeEndpointNodes(edge);
-  if (edge.mode !== "local_network") {
-    return '<p class="dm-topology-note">This link is a note on the map. Delegation works between two local Instances.</p>';
-  }
-  if (edge.status !== "connected") return "";
   const sourceLabel = escapeHtml(endpointLabel(source, "Source"));
   const targetLabel = escapeHtml(endpointLabel(target, "Target"));
+  if (edge.mode === "metadata") {
+    return `<p class="dm-topology-note">This link is only a note: ${sourceLabel} is remote and cannot reach ${targetLabel} on this computer. An arrow the other way can delegate.</p>`;
+  }
+  if (edge.status !== "connected") return "";
   const hint = target?.purpose
     ? escapeHtml(target.purpose)
     : `Give ${targetLabel} a purpose so ${sourceLabel} knows what to send.`;
@@ -495,10 +495,10 @@ function nodeLabelById(nodeId = "") {
   return endpointLabel(findTopologyNode(currentState, nodeId), "Instance");
 }
 
-function probeStatusText(probe = {}, label = "Instance") {
+function probeStatusText(probe = {}, label = "Instance", from = "") {
   if (!probe.ok) return `${label}: ${probe.error || "No response"}`;
   const elapsed = Number.isFinite(Number(probe.elapsedMs)) ? ` in ${Number(probe.elapsedMs)} ms` : "";
-  return `${label} answered${elapsed}`;
+  return `${label} answered${from}${elapsed}`;
 }
 
 function messageDraftKey(kind = "node", id = "") {
@@ -566,7 +566,7 @@ function renderMessageComposer(id, resultKey, action, buttonLabel) {
 }
 
 function renderMessageComposerForEdge(edge = {}) {
-  if (edge.status !== "connected") return "";
+  if (edge.status !== "connected" || edgeEndpointNodes(edge).source?.kind !== "local") return "";
   const label = `Send from ${edgeEndpointLabel(edge, "source")}`;
   return renderMessageComposer(edge.id, messageResultKey(edge.id, edge.source, edge.target), "message-edge", label);
 }
@@ -581,14 +581,17 @@ function renderProbeDetails(edge = {}) {
   const result = edgeProbeResults.get(edge.id);
   if (!inFlight && !result) return "";
 
+  // Nothing can be run on a remote source, so its test only shows that the target answers.
+  const isRemoteSource = edgeEndpointNodes(edge).source?.kind === "remote";
   const status = inFlight
     ? "Testing..."
-    : result?.ok ? "Link works" : "Link does not work";
+    : result?.ok ? (isRemoteSource ? "Target answers" : "Link works") : "Link does not work";
+  const from = isRemoteSource ? " this computer" : "";
   const toneClass = inFlight ? "is-running" : result?.ok ? "is-ok" : "is-error";
   const rows = Array.isArray(result?.probes) ? result.probes : [];
   const rowHtml = rows.map((probe) => `
     <div class="dm-topology-probe-row">
-      <span>${escapeHtml(probeStatusText(probe, nodeLabelById(probe.toNodeId)))}</span>
+      <span>${escapeHtml(probeStatusText(probe, nodeLabelById(probe.toNodeId), from))}</span>
     </div>
   `).join("");
 
@@ -727,7 +730,7 @@ function renderEdgeInspector(edge = {}) {
   const { source, target } = edgeEndpointNodes(edge);
   const sourceLabel = edgeEndpointLabel(edge, "source");
   const targetLabel = edgeEndpointLabel(edge, "target");
-  const isLocal = edge.mode === "local_network";
+  const canDelegate = edge.mode !== "metadata";
   return `
     <div class="dm-topology-inspector-header">
       <span class="material-symbols-outlined" aria-hidden="true">conversion_path</span>
@@ -741,9 +744,9 @@ function renderEdgeInspector(edge = {}) {
     ${renderMessageComposerForEdge(edge)}
     <div class="dm-topology-control-groups">
       ${renderInspectorActionGroup("Link", "lan", `
-        ${isLocal && !edge.canDisconnect ? actionButton({ action: "connect", icon: "lan", label: "Connect", enabled: edge.canConnect, busy: connecting, tone: "confirm" }) : ""}
-        ${isLocal && edge.canDisconnect ? actionButton({ action: "probe", icon: "wifi_tethering", label: "Test", enabled: connected, busy: probing }) : ""}
-        ${isLocal && edge.canDisconnect ? actionButton({ action: "disconnect", icon: "link_off", label: "Disconnect" }) : ""}
+        ${canDelegate && !edge.canDisconnect ? actionButton({ action: "connect", icon: "lan", label: "Connect", enabled: edge.canConnect, busy: connecting, tone: "confirm" }) : ""}
+        ${canDelegate && edge.canDisconnect ? actionButton({ action: "probe", icon: "wifi_tethering", label: "Test", enabled: connected, busy: probing }) : ""}
+        ${canDelegate && edge.canDisconnect ? actionButton({ action: "disconnect", icon: "link_off", label: "Disconnect" }) : ""}
         ${actionButton({ action: "delete-edge", icon: "delete", label: "Delete link", enabled: !connecting, tone: "danger" })}
       `)}
       ${renderInspectorActionGroup("Instances", "open_in_new", `

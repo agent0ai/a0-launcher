@@ -1174,20 +1174,22 @@ function topologyNodeKind(nodeId) {
       : '';
 }
 
-function normalizeTopologyEdgeMode(mode, source, target) {
-  const requested = normalizeTopologyIdText(mode, 40).toLowerCase();
-  const bothLocal = topologyNodeKind(source) === 'local' && topologyNodeKind(target) === 'local';
-  if (requested === 'local_network' && bothLocal) return 'local_network';
-  if (requested === 'metadata') return 'metadata';
-  return bothLocal ? 'local_network' : 'metadata';
+// The two ends decide how a link works: a remote target is reached at its web
+// address, and nothing remote can reach an Instance on this computer.
+function topologyEdgeMode(source, target) {
+  if (topologyNodeKind(target) === 'remote') return 'web';
+  return topologyNodeKind(source) === 'local' ? 'local_network' : 'metadata';
 }
 
 function normalizeTopologyConnection(value, source, target) {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : null;
   if (!input) return null;
 
+  const mode = topologyEdgeMode(source, target);
+  const connectedAt = typeof input.connectedAt === 'string' ? input.connectedAt : '';
+  if (mode === 'web') return { connectedAt };
   const networkName = normalizeTopologyIdText(input.networkName, 120);
-  if (!networkName) return null;
+  if (mode !== 'local_network' || !networkName) return null;
 
   const aliasesIn = input.aliases && typeof input.aliases === 'object' && !Array.isArray(input.aliases)
     ? input.aliases
@@ -1206,7 +1208,7 @@ function normalizeTopologyConnection(value, source, target) {
   const networkId = normalizeTopologyIdText(input.networkId, 180);
   if (networkId) connection.networkId = networkId;
   if (Object.keys(aliases).length) connection.aliases = aliases;
-  if (typeof input.connectedAt === 'string') connection.connectedAt = input.connectedAt;
+  if (connectedAt) connection.connectedAt = connectedAt;
   return connection;
 }
 
@@ -1240,18 +1242,16 @@ function normalizeTopologyEdge(value, options = {}) {
   const id = normalizeTopologyEdgeId(input.id) || (options.createIds === true ? createTopologyEdgeId() : '');
   if (!id) return null;
 
-  const mode = normalizeTopologyEdgeMode(input.mode, source, target);
+  const mode = topologyEdgeMode(source, target);
   const edge = {
     id,
     source,
     target,
     mode,
-    label: normalizeTopologyLabel(input.label, mode === 'local_network' ? 'Local link' : 'Reference link')
+    label: normalizeTopologyLabel(input.label, mode === 'metadata' ? 'Reference link' : 'Link')
   };
 
-  const connection = mode === 'local_network'
-    ? normalizeTopologyConnection(input.connection, source, target)
-    : null;
+  const connection = normalizeTopologyConnection(input.connection, source, target);
   if (connection) edge.connection = connection;
   if (typeof input.createdAt === 'string') edge.createdAt = input.createdAt;
   if (typeof input.updatedAt === 'string') edge.updatedAt = input.updatedAt;
@@ -1378,6 +1378,8 @@ module.exports = {
   normalizeTopology,
   normalizeTopologyNodeId,
   normalizeTopologyEdgeId,
+  topologyEdgeMode,
+  normalizeRemoteInstanceUrl,
   createTopologyEdgeId,
 
   // Local instance display names

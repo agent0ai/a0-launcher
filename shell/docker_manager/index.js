@@ -23,7 +23,7 @@ const { toErrorResponse, mapDockerInterfaceErrorToUiMessage } = require('./error
 const { isSemverReleaseTag, compareReleaseTagsDescending } = require('./release_tags');
 const { runtimeSetupProgressPatch, imagePullProgressPatch } = require('./progress');
 const { normalizeHostAccessInstance } = require('../host_access');
-const { webUiLoginRequestForTarget } = require('../instance_tabs');
+const { isAllowedLocalInstanceUrl, webUiLoginRequestForTarget } = require('../instance_tabs');
 const teamBrief = require('./team_brief');
 
 const DEFAULT_IMAGE_REPO = 'agent0ai/agent-zero';
@@ -1997,16 +1997,18 @@ function deriveTopology(rawTopology, containers = [], remoteInstances = [], opti
     const sourceMissing = !known.has(edge.source) || nodes.find((node) => node.id === edge.source)?.missing === true;
     const targetMissing = !known.has(edge.target) || nodes.find((node) => node.id === edge.target)?.missing === true;
     let status = edge.mode === 'metadata' ? 'metadata' : 'ready';
-    let canConnect = topologyEdgeNeedsLocalNetwork(edge) && !sourceMissing && !targetMissing;
+    let canConnect = edge.mode !== 'metadata';
     let canDisconnect = false;
 
     if (sourceMissing || targetMissing) {
       status = 'missing_endpoint';
       canConnect = false;
-    } else if (edge.connection && topologyEdgeNeedsLocalNetwork(edge)) {
+    } else if (edge.connection) {
       canConnect = false;
       canDisconnect = true;
-      if (networkMissing) {
+      if (!topologyEdgeNeedsLocalNetwork(edge)) {
+        status = 'connected';
+      } else if (networkMissing) {
         status = 'missing_network';
       } else if (networkConflict) {
         status = 'network_conflict';
@@ -2038,6 +2040,20 @@ function deriveTopology(rawTopology, containers = [], remoteInstances = [], opti
     nodes,
     edges
   };
+}
+
+// The map follows added, renamed and removed Instances without asking Docker again,
+// so the link statuses it already knows stay as they are.
+function topologyWithInstances(topology, containers, remoteInstances) {
+  const known = new Map(topology.edges.map((edge) => [edge.id, edge]));
+  const next = deriveTopology(topology, containers, remoteInstances);
+  const edges = next.edges
+    .filter((edge) => !edge.sourceMissing && !edge.targetMissing)
+    .map((edge) => {
+      const { status, canConnect, canDisconnect } = known.get(edge.id);
+      return { ...edge, status, canConnect, canDisconnect };
+    });
+  return { ...next, nodes: next.nodes.filter((node) => !node.missing), edges };
 }
 
 async function inspectTopologyNetworkForState(docker, topology) {
@@ -2108,6 +2124,9 @@ function publishCachedState(patch = {}) {
   if (!_cachedState) return;
   _refreshRequestSequence += 1;
   _cachedState = { ..._cachedState, ...patch };
+  if (_cachedState.topology && !patch.topology && (patch.containers || patch.remoteInstances)) {
+    _cachedState.topology = topologyWithInstances(_cachedState.topology, _cachedState.containers, _cachedState.remoteInstances);
+  }
   events.emit('state', _cachedState);
 }
 
@@ -2857,7 +2876,7 @@ async function refreshDockerManager(options = {}) {
   // A runtime may have started, stopped, or moved since it was found; the remote caches stay valid.
   if (options.recheckRuntime) await resetDocker();
   const state = await buildDerivedState({ forceRefresh });
-  if (requestSequence !== _refreshRequestSequence && _cachedState) return _cachedState;
+  if (requestSequence !== _refreshRequestSequence && _cachedState) return options.own ? state : _cachedState;
 
   _cachedState = stateWithBackgroundOperations({
     ...state,
@@ -4703,7 +4722,7 @@ async function addRemoteInstance(remoteInstance) {
 }
 
 async function deleteRemoteInstance(id) {
-  const result = await stateStore.deleteRemoteInstance(id);
+  const result = await leaveTeamsAfter(await getRemoteInstance(id), () => stateStore.deleteRemoteInstance(id));
   if (Array.isArray(_cachedState?.remoteInstances)) {
     publishCachedState({ remoteInstances: _cachedState.remoteInstances.filter((remote) => remote?.id !== id) });
   }
@@ -4718,6 +4737,7 @@ async function renameRemoteInstance(id, name) {
     url: found.url
   });
   patchCachedRemoteInstance(saved.id, saved);
+  updateTeamsAround(topologyNodeIdForRemote(saved.id));
   return saved;
 }
 
@@ -4753,11 +4773,14 @@ async function updateRemoteInstance(id, patch = {}) {
   if (Object.prototype.hasOwnProperty.call(patch, 'allowUntrustedCertificate')) {
     next.allowUntrustedCertificate = patch.allowUntrustedCertificate === true;
   }
-  const saved = await stateStore.writeRemoteInstance(next);
+  const write = () => stateStore.writeRemoteInstance(next);
+  const moves = urlOrigin(stateStore.normalizeRemoteInstanceUrl(next.url)) !== urlOrigin(found.url);
+  const saved = moves ? await leaveTeamsAfter(found, write) : await write();
   if (saved.url !== found.url || saved.allowUntrustedCertificate !== found.allowUntrustedCertificate) {
     instanceHealthCache.delete(`remote:${saved.id}`);
   }
   patchCachedRemoteInstance(saved.id, saved);
+  if (!moves) updateTeamsAround(topologyNodeIdForRemote(saved.id));
   return saved;
 }
 
@@ -4823,7 +4846,13 @@ function normalizeTopologyRole(value) {
 }
 
 async function refreshTopologyState(forceRefresh = false) {
-  const state = await refreshDockerManager({ forceRefresh });
+  // Teams are written from this result, so it must show what was just saved even when
+  // another update overtook the refresh and the cache still holds the older topology.
+  const state = await refreshDockerManager({ forceRefresh, own: true });
+  if (state?.topology && _cachedState && state !== _cachedState) {
+    _cachedState = { ..._cachedState, topology: state.topology };
+    events.emit('state', _cachedState);
+  }
   return state?.topology || { version: 1, nodes: [], edges: [], networkName: TOPOLOGY_NETWORK_NAME };
 }
 
@@ -4951,15 +4980,12 @@ async function createTopologyEdgeNow(payload = {}) {
   ensureTopologyNode(current, target);
 
   const now = nowIso();
-  const bothLocal = topologyNodeKind(source) === 'local' && topologyNodeKind(target) === 'local';
   const edge = {
     id: stateStore.createTopologyEdgeId(),
     source,
     target,
-    mode: bothLocal ? 'local_network' : 'metadata',
-    label: typeof payload?.label === 'string' && payload.label.trim()
-      ? payload.label.trim()
-      : bothLocal ? 'Local link' : 'Reference link',
+    mode: stateStore.topologyEdgeMode(source, target),
+    label: typeof payload?.label === 'string' ? payload.label.trim() : '',
     createdAt: now,
     updatedAt: now
   };
@@ -4975,81 +5001,81 @@ async function createTopologyEdge(payload = {}) {
   return enqueueTopologyOperation(() => createTopologyEdgeNow(payload));
 }
 
-function assertLocalTopologyEdge(edge) {
-  if (!edge || !topologyEdgeNeedsLocalNetwork(edge)) {
-    throw topologyOperationError('Only local Instance links can be connected in Docker.', 'TOPOLOGY_LOCAL_ONLY');
+// Links carry an access token, so both ends must be reached privately: over https,
+// or without leaving this computer. A target must also mean the same from elsewhere.
+function assertTeamAddress(remote, { isTarget = false } = {}) {
+  const label = remote.name || 'The remote Instance';
+  const loopback = isAllowedLocalInstanceUrl(remote.url);
+  if (loopback && isTarget) {
+    throw topologyOperationError(`The address of ${label} only works on this computer. Save its public https address first.`, 'TOPOLOGY_ADDRESS_LOCAL');
   }
-  const sourceContainerId = topologyContainerIdFromNodeId(edge.source);
-  const targetContainerId = topologyContainerIdFromNodeId(edge.target);
-  if (!sourceContainerId || !targetContainerId || sourceContainerId === targetContainerId) {
-    throw topologyOperationError('Invalid local topology link.', 'INVALID_TOPOLOGY_EDGE');
+  if (!loopback && new URL(remote.url).protocol !== 'https:') {
+    throw topologyOperationError(`${label} needs an https address. Over http, others could read access tokens.`, 'TOPOLOGY_ADDRESS_INSECURE');
   }
-  return { sourceContainerId, targetContainerId };
 }
 
 async function connectTopologyEdgeNow(edgeId) {
   const current = await stateStore.readTopology();
   const edge = findTopologyEdge(current, edgeId);
   if (!edge) throw topologyOperationError('Topology link not found.', 'TOPOLOGY_EDGE_NOT_FOUND');
+  if (edge.mode === 'metadata') {
+    throw topologyOperationError('A remote Instance cannot reach an Instance on this computer. Draw the arrow the other way.', 'TOPOLOGY_UNREACHABLE');
+  }
 
-  const { sourceContainerId, targetContainerId } = assertLocalTopologyEdge(edge);
-  const endpointRefs = await assertTopologyEndpointRefs([edge.source, edge.target]);
+  const ends = [edge.source, edge.target];
+  const endpointRefs = await assertTopologyEndpointRefs(ends);
   const { docker } = endpointRefs;
-  if (!docker) throw topologyOperationError('Local Docker runtime is not available.', 'RUNTIME_UNAVAILABLE');
+  for (const nodeId of ends.filter((id) => topologyNodeKind(id) === 'remote')) {
+    assertTeamAddress(await getRemoteInstance(nodeId.slice('remote:'.length)), { isTarget: nodeId === edge.target });
+  }
 
   // Sign in to both first: a stopped or locked Instance fails here, before anything changes.
-  const signIn = (refs) => Promise.all([openLocalAgentZero(edge.source, refs), openLocalAgentZero(edge.target, refs)]);
+  const signIn = (refs) => Promise.all(ends.map((nodeId) => openAgentZero(nodeId, refs)));
   let [source, target] = await signIn(endpointRefs);
-
-  const network = await docker.ensureNetwork(TOPOLOGY_NETWORK_NAME, {
-    driver: 'bridge',
-    labels: TOPOLOGY_NETWORK_LABELS
-  });
-  const sourceAlias = topologyAliasForContainer(sourceContainerId);
-  const targetAlias = topologyAliasForContainer(targetContainerId);
-  let sourceResult = null;
-  let targetResult = null;
+  const attached = [];
   let a2a = null;
 
   try {
-    sourceResult = await docker.connectContainerToNetwork(TOPOLOGY_NETWORK_NAME, sourceContainerId, { aliases: [sourceAlias] });
-    targetResult = await docker.connectContainerToNetwork(TOPOLOGY_NETWORK_NAME, targetContainerId, { aliases: [targetAlias] });
-    // Docker older than 28 may have given the Instances new host ports just now.
-    [source, target] = await signIn(await assertTopologyEndpointRefs([edge.source, edge.target]));
+    const connection = { connectedAt: nowIso() };
+    if (topologyEdgeNeedsLocalNetwork(edge)) {
+      const network = await docker.ensureNetwork(TOPOLOGY_NETWORK_NAME, {
+        driver: 'bridge',
+        labels: TOPOLOGY_NETWORK_LABELS
+      });
+      Object.assign(connection, { networkName: TOPOLOGY_NETWORK_NAME, networkId: network?.id || '', aliases: {} });
+      for (const nodeId of ends) {
+        const containerId = topologyContainerIdFromNodeId(nodeId);
+        const alias = topologyAliasForContainer(containerId);
+        const result = await docker.connectContainerToNetwork(TOPOLOGY_NETWORK_NAME, containerId, { aliases: [alias] });
+        if (result?.connected) attached.push(containerId);
+        connection.aliases[nodeId] = alias;
+      }
+      // Docker older than 28 may have given the Instances new host ports just now.
+      [source, target] = await signIn(await assertTopologyEndpointRefs(ends));
+    }
     a2a = await ensureA2aServer(target);
 
     const next = structuredClone(current);
-    const now = nowIso();
-    Object.assign(findTopologyEdge(next, edge.id), {
-      connection: {
-        networkName: TOPOLOGY_NETWORK_NAME,
-        networkId: network?.id || '',
-        aliases: { [edge.source]: sourceAlias, [edge.target]: targetAlias },
-        connectedAt: now
-      },
-      updatedAt: now
-    });
+    Object.assign(findTopologyEdge(next, edge.id), { connection, updatedAt: connection.connectedAt });
     if (a2a.changed) ensureTopologyNode(next, edge.target).a2aManaged = true;
     await stateStore.writeTopology(next);
 
     const topology = await refreshTopologyState(true);
-    await saveTeamSecrets(source, topology, edge.source, { [teamBrief.teamSecretKey(targetContainerId)]: a2a.token });
-    await writeTeamSkill(docker, topology, edge.source);
-    await writeTeamSkill(docker, topology, edge.target);
+    await assertTargetReachable(docker, topology, edge.id, a2a.token);
+    await saveTeamSecrets(source, topology, edge.source, { [teamBrief.teamSecretKey(edge.target)]: a2a.token });
+    await updateTeamSkill(topology, edge.source, { docker, session: source });
+    await updateTeamSkill(topology, edge.target, { docker, session: target });
     return topology;
   } catch (error) {
     await stateStore.writeTopology(current).catch(() => {});
     const topology = await refreshTopologyState(true).catch(() => null);
     if (topology) {
       await saveTeamSecrets(source, topology, edge.source).catch(() => {});
-      await refreshTeamSkills(topology, [edge.source, edge.target]);
+      await refreshTeamSkills(topology, ends);
     }
     if (a2a?.changed) await setA2aServer(target, false).catch(() => {});
-    if (targetResult?.connected) {
-      await docker.disconnectContainerFromNetwork(TOPOLOGY_NETWORK_NAME, targetContainerId, { force: true }).catch(() => {});
-    }
-    if (sourceResult?.connected) {
-      await docker.disconnectContainerFromNetwork(TOPOLOGY_NETWORK_NAME, sourceContainerId, { force: true }).catch(() => {});
+    for (const containerId of attached) {
+      await docker.disconnectContainerFromNetwork(TOPOLOGY_NETWORK_NAME, containerId, { force: true }).catch(() => {});
     }
     throw error;
   }
@@ -5345,10 +5371,16 @@ async function openAgentZeroSession(target) {
     }
   } catch (error) {
     if (String(error?.code || '').startsWith('TOPOLOGY_')) throw error;
+    if (/CERT|SELF_SIGNED|UNABLE_TO/u.test(String(error?.cause?.code || ''))) {
+      throw topologyOperationError(`${label} has a certificate this computer does not trust, so it cannot join a team.`, 'TOPOLOGY_CERTIFICATE_UNTRUSTED');
+    }
     throw topologyOperationError(`${label} is not responding.`, 'TOPOLOGY_INSTANCE_UNAVAILABLE');
   }
   const csrf = await response.json().catch(() => null);
   const token = csrf?.ok === true && typeof csrf.token === 'string' ? csrf.token : '';
+  if (!token && /not allowed/iu.test(csrf?.error || '')) {
+    throw topologyOperationError(`${label} has no login and does not accept this address. Set a login there first.`, 'TOPOLOGY_ORIGIN_REFUSED');
+  }
   if (!token) throw topologyOperationError(`${label} is not responding.`, 'TOPOLOGY_INSTANCE_UNAVAILABLE');
 
   return {
@@ -5386,19 +5418,14 @@ function normalizeA2aToken(value) {
   return token;
 }
 
-function tokenizedA2aUrl(alias, token) {
-  const cleanAlias = String(alias || '').trim();
+function tokenizedA2aUrl(origin, token) {
   const cleanToken = normalizeA2aToken(token);
-  if (!cleanAlias || !cleanToken) return '';
-  return `http://${cleanAlias}/a2a/t-${encodeURIComponent(cleanToken)}`;
+  return origin && cleanToken ? `${origin}/a2a/t-${encodeURIComponent(cleanToken)}` : '';
 }
 
-function redactedA2aUrl(alias, token) {
-  const cleanAlias = String(alias || '').trim();
+function redactedA2aUrl(origin, token) {
   const cleanToken = normalizeA2aToken(token);
-  if (!cleanAlias || !cleanToken) return '';
-  const suffix = cleanToken.slice(-4);
-  return `http://${cleanAlias}/a2a/t-...${suffix}`;
+  return origin && cleanToken ? `${origin}/a2a/t-...${cleanToken.slice(-4)}` : '';
 }
 
 async function readAgentZeroSettings(session) {
@@ -5439,7 +5466,7 @@ async function saveTeamSecrets(session, topology, nodeId, tokens = {}) {
   if (typeof secrets !== 'string') {
     throw topologyOperationError(`${session.label} could not read its secrets.`, 'TOPOLOGY_A2A_SETUP_FAILED');
   }
-  const merged = teamBrief.mergeTeamSecrets(secrets, delegates.map((mate) => teamBrief.teamSecretKey(mate.containerId)), tokens);
+  const merged = teamBrief.mergeTeamSecrets(secrets, delegates.map((mate) => teamBrief.teamSecretKey(mate.id)), tokens);
   if (merged.changed) await saveAgentZeroSettings(session, { secrets: merged.text });
 }
 
@@ -5466,47 +5493,91 @@ async function removeTeamSkill(docker, containerId) {
   }
 }
 
-async function refreshTeamSkills(topology, nodeIds) {
-  const localIds = [...new Set(nodeIds)].filter((nodeId) => topologyNodeKind(nodeId) === 'local');
-  if (!localIds.length) return;
-  const docker = await getManagedDocker(getBackendImageRepo()).catch(() => null);
-  if (!docker) return;
-  for (const nodeId of localIds) {
-    await writeTeamSkill(docker, topology, nodeId).catch((error) => logDockerManagerError('refreshTeamSkills', error, { nodeId }));
+// A remote Instance has no Docker here, so its skill goes through its own Web UI API.
+async function writeRemoteTeamSkill(session, topology, nodeId) {
+  const team = teamBrief.teamForNode(topology, nodeId);
+  const result = team
+    ? await session.post('/api/edit_work_dir_file', { path: teamBrief.TEAM_SKILL_FILE, content: teamBrief.teamSkillMarkdown(team) })
+    : await session.post('/api/skills', { action: 'delete', skill_path: teamBrief.TEAM_SKILL_DIR });
+  const gone = !team && /not found/iu.test(result.responseJson?.error || '');
+  if (result.responseJson?.ok !== true && !gone) {
+    throw topologyOperationError(`${session.label} did not save its team instructions.`, 'TOPOLOGY_TEAM_SKILL_FAILED');
   }
+}
+
+async function updateTeamSkill(topology, nodeId, { docker, session } = {}) {
+  if (topologyNodeKind(nodeId) === 'remote') {
+    await writeRemoteTeamSkill(session || await openAgentZero(nodeId), topology, nodeId);
+  } else {
+    await writeTeamSkill(docker || await getManagedDocker(getBackendImageRepo()), topology, nodeId);
+  }
+}
+
+async function refreshTeamSkills(topology, nodeIds) {
+  await Promise.all([...new Set(nodeIds)].map((nodeId) => updateTeamSkill(topology, nodeId)
+    .catch((error) => logDockerManagerError('refreshTeamSkills', error, { nodeId }))));
 }
 
 function topologyNeighbours(topology, nodeId) {
   return (topology?.edges || [])
-    .filter((edge) => edge.connection?.networkName && (edge.source === nodeId || edge.target === nodeId))
+    .filter((edge) => edge.connection && (edge.source === nodeId || edge.target === nodeId))
     .map((edge) => edge.source === nodeId ? edge.target : edge.source);
 }
 
-// Runs after an Instance was renamed or is gone, so its teammates stop believing old news.
-async function refreshTeamsAround(nodeId, before) {
+// Runs after an Instance was renamed or is gone, so its teammates stop believing old
+// news. `departed` is the way back into a remote Instance that left its team.
+async function refreshTeamsAround(nodeId, before, departed = null) {
   const topology = await refreshTopologyState(false);
-  const neighbours = topologyNeighbours(before, nodeId);
-  await refreshTeamSkills(topology, [nodeId, ...neighbours].filter((id) => topology.nodes.some((node) => node.id === id && !node.missing)));
-  if (topology.nodes.some((node) => node.id === nodeId)) return;
-  for (const edge of before.edges.filter((item) => item.connection?.networkName && (item.source === nodeId || item.target === nodeId))) {
+  const present = (id) => topology.nodes.some((node) => node.id === id && !node.missing);
+  const stays = !departed && present(nodeId);
+  await refreshTeamSkills(topology, [...(stays ? [nodeId] : []), ...topologyNeighbours(before, nodeId)].filter(present));
+  if (stays) return;
+  for (const edge of before.edges.filter((item) => item.connection && (item.source === nodeId || item.target === nodeId))) {
     const other = edge.source === nodeId ? edge.target : edge.source;
     await releaseTeamAccess(topology, edge, [other]);
   }
+  if (!departed) return;
+  const session = await openAgentZeroSession(departed);
+  const alone = { nodes: [], edges: [] };
+  await writeRemoteTeamSkill(session, alone, nodeId);
+  await saveTeamSecrets(session, alone, nodeId);
+  if (before.nodes.some((node) => node.id === nodeId && node.a2aManaged)) await setA2aServer(session, false);
 }
 
 // Instances outside a team cost nothing here, and a failed refresh never fails the caller.
-function updateTeamsAround(containerId, before = null) {
-  const nodeId = topologyNodeIdForLocal(containerId);
+function updateTeamsAround(nodeId, before = null, departed = null) {
   enqueueTopologyOperation(async () => {
     const topology = before || await stateStore.readTopology();
-    if (topologyNeighbours(topology, nodeId).length) await refreshTeamsAround(nodeId, topology);
-  }).catch((error) => logDockerManagerError('updateTeamsAround', error, { containerId }));
+    if (topologyNeighbours(topology, nodeId).length) await refreshTeamsAround(nodeId, topology, departed);
+  }).catch((error) => logDockerManagerError('updateTeamsAround', error, { nodeId }));
 }
 
 async function forgetTopologyInstance(containerId) {
+  const nodeId = topologyNodeIdForLocal(containerId);
   const before = await stateStore.readTopology().catch(() => null);
-  await stateStore.deleteTopologyNodeRefs([topologyNodeIdForLocal(containerId)]).catch(() => {});
-  if (before) updateTeamsAround(containerId, before);
+  await stateStore.deleteTopologyNodeRefs([nodeId]).catch(() => {});
+  if (before) updateTeamsAround(nodeId, before);
+}
+
+// Deleting a remote Instance, or pointing it at another server, ends its links. The
+// old address and login are kept just long enough to take the team back from there.
+async function leaveTeamsAfter(remote, change) {
+  const nodeId = topologyNodeIdForRemote(remote.id);
+  const before = await stateStore.readTopology();
+  if (!topologyNeighbours(before, nodeId).length) return await change();
+  const credentials = await getRemoteInstanceCredentials(remote.id).catch(() => null);
+  const departed = { ...await remoteAgentZeroTarget(remote.id), credentials: async () => credentials };
+  const result = await change();
+  const current = await stateStore.readTopology();
+  for (const edge of current.edges) {
+    if (edge.source === nodeId || edge.target === nodeId) delete edge.connection;
+  }
+  for (const node of current.nodes) {
+    if (node.id === nodeId) delete node.a2aManaged;
+  }
+  await stateStore.writeTopology(current);
+  updateTeamsAround(nodeId, before, departed);
+  return result;
 }
 
 // Forgets the token at the source and, when nobody else needs it, turns off the
@@ -5515,15 +5586,15 @@ async function releaseTeamAccess(topology, edge, nodeIds) {
   const refs = await assertTopologyEndpointRefs(nodeIds).catch(() => null);
   if (!refs) return;
   if (nodeIds.includes(edge.source)) {
-    await openLocalAgentZero(edge.source, refs)
+    await openAgentZero(edge.source, refs)
       .then((session) => saveTeamSecrets(session, topology, edge.source))
       .catch((error) => logDockerManagerError('releaseTeamAccess', error, { nodeId: edge.source }));
   }
   if (!nodeIds.includes(edge.target)) return;
   const current = await stateStore.readTopology();
   const node = current.nodes.find((item) => item.id === edge.target);
-  if (!node?.a2aManaged || current.edges.some((item) => item.target === edge.target && item.connection?.networkName)) return;
-  await openLocalAgentZero(edge.target, refs)
+  if (!node?.a2aManaged || current.edges.some((item) => item.target === edge.target && item.connection)) return;
+  await openAgentZero(edge.target, refs)
     .then((session) => setA2aServer(session, false))
     .then(() => {
       delete node.a2aManaged;
@@ -5532,12 +5603,36 @@ async function releaseTeamAccess(topology, edge, nodeIds) {
     .catch((error) => logDockerManagerError('releaseTeamAccess', error, { nodeId: edge.target }));
 }
 
+// Asks for a teammate's agent card the way the link will be used: from inside a local
+// source. A remote source offers no such check, so this computer asks in its place.
+async function requestAgentCard(docker, fromContainerId, url) {
+  if (fromContainerId) return await docker.probeHttpFromContainer(fromContainerId, url, { timeoutMs: 3500 });
+  const started = Date.now();
+  try {
+    const response = await fetchWithTimeout(url, { method: 'HEAD' }, 6000);
+    return { reachable: true, statusCode: response.status, elapsedMs: Date.now() - started };
+  } catch {
+    return { reachable: false, statusCode: null, error: 'No response' };
+  }
+}
+
+async function assertTargetReachable(docker, topology, edgeId, token) {
+  const edge = findTopologyEdge(topology, edgeId);
+  const [source, target] = [edge.source, edge.target].map((id) => topology.nodes.find((node) => node.id === id));
+  const url = a2aAgentCardUrl(tokenizedA2aUrl(teamBrief.teammateOrigin(edge, target), token));
+  // A2A starts a moment after its setting is saved.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 700));
+    const result = await requestAgentCard(docker, topologyContainerIdFromNodeId(edge.source), url);
+    if (result?.reachable && Number(result.statusCode) === 200) return;
+  }
+  throw topologyOperationError(`${source?.label || 'The source'} cannot reach ${target?.label || 'the target'}. Nothing was changed.`, 'TOPOLOGY_UNREACHABLE');
+}
+
 async function runTopologyProbeRequest(docker, request) {
   const startedAt = nowIso();
   try {
-    const result = await docker.probeHttpFromContainer(request.fromContainerId, request.url, {
-      timeoutMs: 3500
-    });
+    const result = await requestAgentCard(docker, request.fromContainerId, request.url);
     const statusCode = Number(result?.statusCode) || null;
     const ready = result?.reachable === true && statusCode === 200;
     return {
@@ -5570,15 +5665,14 @@ async function probeTopologyEdgeNow(edgeId) {
   if (!edge) throw topologyOperationError('Topology link not found.', 'TOPOLOGY_EDGE_NOT_FOUND');
   const endpointRefs = await assertTopologyEndpointRefs([edge.source, edge.target]);
   const { docker } = endpointRefs;
-  const { sourceContainerId, targetContainerId, token, a2aUrl, displayUrl } = await prepareTopologyTarget(edge, endpointRefs);
+  const { sourceContainerId, token, a2aUrl, displayUrl } = await prepareTopologyTarget(edge, endpointRefs);
 
   // A changed login changes the token, so a test also hands the source the current one.
   const topology = await refreshTopologyState(false);
-  await saveTeamSecrets(await openLocalAgentZero(edge.source, endpointRefs), topology, edge.source, {
-    [teamBrief.teamSecretKey(targetContainerId)]: token
-  });
-  await writeTeamSkill(docker, topology, edge.source);
-  await writeTeamSkill(docker, topology, edge.target);
+  const source = await openAgentZero(edge.source, endpointRefs);
+  await saveTeamSecrets(source, topology, edge.source, { [teamBrief.teamSecretKey(edge.target)]: token });
+  await updateTeamSkill(topology, edge.source, { docker, session: source });
+  await updateTeamSkill(topology, edge.target, { docker });
 
   const probe = await runTopologyProbeRequest(docker, {
     fromNodeId: edge.source,
@@ -5589,7 +5683,7 @@ async function probeTopologyEdgeNow(edgeId) {
   });
   return {
     edgeId: edge.id,
-    networkName: TOPOLOGY_NETWORK_NAME,
+    networkName: edge.connection.networkName || '',
     probedAt: nowIso(),
     ok: probe.ok === true,
     probes: [probe]
@@ -5620,30 +5714,34 @@ async function localAgentZeroTarget(nodeId, endpointRefs) {
   };
 }
 
-async function openLocalAgentZero(nodeId, endpointRefs) {
-  return openAgentZeroSession(await localAgentZeroTarget(nodeId, endpointRefs));
+async function openAgentZero(nodeId, endpointRefs = null) {
+  return openAgentZeroSession(topologyNodeKind(nodeId) === 'remote'
+    ? await remoteAgentZeroTarget(nodeId.slice('remote:'.length))
+    : await localAgentZeroTarget(nodeId, endpointRefs || await assertTopologyEndpointRefs([nodeId])));
 }
 
 async function prepareTopologyTarget(edge, endpointRefs) {
-  const { sourceContainerId, targetContainerId } = assertLocalTopologyEdge(edge);
-  if (!edge.connection?.networkName) {
-    throw topologyOperationError('Connect the link first.', 'TOPOLOGY_NOT_CONNECTED');
+  if (!edge.connection) throw topologyOperationError('Connect the link first.', 'TOPOLOGY_NOT_CONNECTED');
+  const sourceContainerId = topologyContainerIdFromNodeId(edge.source);
+  const targetContainerId = topologyContainerIdFromNodeId(edge.target);
+  if (topologyEdgeNeedsLocalNetwork(edge)) {
+    const network = await inspectOwnedTopologyNetworkIfPresent(endpointRefs.docker);
+    if (!network) throw topologyOperationError('Topology network is missing.', 'TOPOLOGY_NETWORK_MISSING');
+    if (!topologyNetworkAttachment(network, sourceContainerId) || !topologyNetworkAttachment(network, targetContainerId)) {
+      throw topologyOperationError('Both Instances must be attached to the topology network.', 'TOPOLOGY_NOT_ATTACHED');
+    }
   }
-  const { docker } = endpointRefs;
-  if (!docker) throw topologyOperationError('Local Docker runtime is not available.', 'RUNTIME_UNAVAILABLE');
-  const network = await inspectOwnedTopologyNetworkIfPresent(docker);
-  if (!network) throw topologyOperationError('Topology network is missing.', 'TOPOLOGY_NETWORK_MISSING');
-  if (!topologyNetworkAttachment(network, sourceContainerId) || !topologyNetworkAttachment(network, targetContainerId)) {
-    throw topologyOperationError('Both Instances must be attached to the topology network.', 'TOPOLOGY_NOT_ATTACHED');
-  }
-  const { token } = await ensureA2aServer(await openLocalAgentZero(edge.target, endpointRefs));
-  const alias = edge.connection.aliases?.[edge.target] || topologyAliasForContainer(targetContainerId);
+  const { token } = await ensureA2aServer(await openAgentZero(edge.target, endpointRefs));
+  const target = topologyNodeKind(edge.target) === 'remote'
+    ? { kind: 'remote', url: (await getRemoteInstance(edge.target.slice('remote:'.length))).url }
+    : { id: edge.target };
+  const origin = teamBrief.teammateOrigin(edge, target);
   return {
     sourceContainerId,
     targetContainerId,
     token,
-    a2aUrl: tokenizedA2aUrl(alias, token),
-    displayUrl: redactedA2aUrl(alias, token)
+    a2aUrl: tokenizedA2aUrl(origin, token),
+    displayUrl: redactedA2aUrl(origin, token)
   };
 }
 
@@ -5665,6 +5763,9 @@ async function sendTopologyMessageNow(payload = {}) {
     if (!edge) throw topologyOperationError('Topology link not found.', 'TOPOLOGY_EDGE_NOT_FOUND');
     if (edge.source !== sourceNodeId || edge.target !== targetNodeId) {
       throw topologyOperationError('Messages follow the arrow of a link.', 'INVALID_TOPOLOGY_MESSAGE');
+    }
+    if (topologyNodeKind(sourceNodeId) !== 'local') {
+      throw topologyOperationError('Only an Instance on this computer can be made to send. Message the remote Instance itself.', 'INVALID_TOPOLOGY_MESSAGE');
     }
     const endpointRefs = await assertTopologyEndpointRefs([sourceNodeId, targetNodeId]);
     const { docker } = endpointRefs;
@@ -5729,11 +5830,7 @@ async function sendTopologyMessageNow(payload = {}) {
     };
   }
 
-  const endpointRefs = await assertTopologyEndpointRefs([targetNodeId]);
-  const target = topologyNodeKind(targetNodeId) === 'local'
-    ? await localAgentZeroTarget(targetNodeId, endpointRefs)
-    : await remoteAgentZeroTarget(targetNodeId.slice('remote:'.length));
-  const session = await openAgentZeroSession(target);
+  const session = await openAgentZero(targetNodeId);
   const result = normalizeTopologyMessageResult(
     await session.post('/api/message', topologyMessagePayload(message, payload?.contextId || ''), 60000)
   );
@@ -5778,9 +5875,9 @@ async function disconnectTopologyEdgeNow(edgeId) {
   const edge = findTopologyEdge(current, edgeId);
   if (!edge) throw topologyOperationError('Topology link not found.', 'TOPOLOGY_EDGE_NOT_FOUND');
 
-  const shouldDisconnect = !!edge.connection?.networkName && topologyEdgeNeedsLocalNetwork(edge);
-  if (shouldDisconnect) {
-    const { sourceContainerId, targetContainerId } = assertLocalTopologyEdge(edge);
+  if (edge.connection && topologyEdgeNeedsLocalNetwork(edge)) {
+    const sourceContainerId = topologyContainerIdFromNodeId(edge.source);
+    const targetContainerId = topologyContainerIdFromNodeId(edge.target);
     const imageRepo = getBackendImageRepo();
     const docker = await getManagedDocker(imageRepo);
     const network = await inspectOwnedTopologyNetworkIfPresent(docker);
@@ -5803,7 +5900,7 @@ async function disconnectTopologyEdgeNow(edgeId) {
   });
   await stateStore.writeTopology({ ...current, edges });
   const topology = await refreshTopologyState(true);
-  if (shouldDisconnect) {
+  if (edge.connection) {
     const present = [edge.source, edge.target].filter((id) => topology.nodes.some((node) => node.id === id && !node.missing));
     await refreshTeamSkills(topology, present);
     await releaseTeamAccess(topology, edge, present);
@@ -5819,7 +5916,7 @@ async function deleteTopologyEdgeNow(edgeId) {
   const current = await stateStore.readTopology();
   const edge = findTopologyEdge(current, edgeId);
   if (!edge) throw topologyOperationError('Topology link not found.', 'TOPOLOGY_EDGE_NOT_FOUND');
-  if (edge.connection?.networkName) {
+  if (edge.connection) {
     await disconnectTopologyEdgeNow(edge.id);
   }
   const next = await stateStore.readTopology();
@@ -6717,7 +6814,7 @@ async function renameLocalInstance(containerId, name) {
   const saved = await stateStore.writeLocalInstanceName(id, name);
   const result = { containerId: id, instanceName: saved.name };
   patchCachedLocalInstance(id, { instanceName: result.instanceName });
-  updateTeamsAround(id);
+  updateTeamsAround(topologyNodeIdForLocal(id));
   return result;
 }
 
@@ -7802,7 +7899,10 @@ module.exports = {
     topologyAliasForContainer,
     openAgentZeroSession,
     runTopologyProbeRequest,
+    topologyWithInstances,
+    assertTeamAddress,
     dropClonedTeam,
+    writeRemoteTeamSkill,
     writeTeamSkill,
     topologyMessagePayload,
     normalizeTopologyMessageResult,

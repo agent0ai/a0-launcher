@@ -94,6 +94,9 @@ test('disabling trust clears shell and renderer caches without clearing credenti
     _cachedState: { remoteInstances: [current] },
     _refreshRequestSequence: 0,
     instanceHealthCache: new Map(),
+    urlOrigin: (value) => new URL(value).origin,
+    topologyNodeIdForRemote: String,
+    updateTeamsAround: () => {},
     enrichRemoteInstancesWithHealth: value => value,
     events: { emit: (_name, state) => published.push(state) },
     store: { remoteInstances: [current] }

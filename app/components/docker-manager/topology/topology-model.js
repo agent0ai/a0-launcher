@@ -41,7 +41,7 @@ function edgeStatusLabel(edge = {}) {
   if (status === "missing_network") return "Network missing";
   if (status === "network_conflict") return "Name conflict";
   if (status === "not_attached") return "Not attached";
-  return edge.mode === "local_network" ? "Not connected" : "Reference";
+  return edge.mode === "metadata" ? "Reference" : "Not connected";
 }
 
 function edgeClasses(edge = {}) {

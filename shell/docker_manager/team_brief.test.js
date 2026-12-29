@@ -10,9 +10,9 @@ const link = (source, target) => ({
 });
 const topology = {
   nodes: [
-    { id: 'local:aaa', containerId: 'aaa', label: 'Planner', role: 'coordinator', purpose: '' },
-    { id: 'local:bbb', containerId: 'bbb', label: 'Worker "B"', role: 'worker', purpose: 'Runs code\nand tests' },
-    { id: 'local:ccc', containerId: 'ccc', label: 'Loner', role: 'peer' }
+    { id: 'local:aaa', label: 'Planner', role: 'coordinator', purpose: '' },
+    { id: 'local:bbb', label: 'Worker "B"', role: 'worker', purpose: 'Runs code\nand tests' },
+    { id: 'local:ccc', label: 'Loner', role: 'peer' }
   ],
   edges: [link('local:aaa', 'local:bbb'), { source: 'local:bbb', target: 'local:ccc' }]
 };
@@ -35,6 +35,15 @@ test('the source learns purpose, address and secret alias of its teammate', () =
   assert.match(text, /Split the work/);
 });
 
+test('a remote teammate is reached at its web address', () => {
+  const remote = { id: 'remote:r1', kind: 'remote', label: 'VPS', role: 'worker', url: 'https://vps.example/some/page' };
+  const edges = [{ source: 'local:aaa', target: 'remote:r1', connection: { connectedAt: '' } }];
+  const text = teamSkillMarkdown(teamForNode({ nodes: [...topology.nodes, remote], edges }, 'local:aaa'));
+  const key = teamSecretKey('remote:r1');
+  assert.match(key, /^A0_TEAM_[0-9A-F]{12}$/);
+  assert.ok(text.includes(`\`https://vps.example/a2a/t-§§secret(${key})\``));
+});
+
 test('the target learns its role but gets no way to call back', () => {
   const text = teamSkillMarkdown(teamForNode(topology, 'local:bbb'));
   assert.match(text, /You are a worker\. Load when you get work from: Planner/);
@@ -43,14 +52,14 @@ test('the target learns its role but gets no way to call back', () => {
 });
 
 test('descriptions stay within what Agent Zero shows in every chat', () => {
-  const nodes = [topology.nodes[0], ...Array.from({ length: 9 }, (_, i) => ({ id: `local:d${i}`, containerId: `d${i}`, label: `Teammate number ${i}`, role: 'tool' }))];
+  const nodes = [topology.nodes[0], ...Array.from({ length: 9 }, (_, i) => ({ id: `local:d${i}`, label: `Teammate number ${i}`, role: 'tool' }))];
   const team = teamForNode({ nodes, edges: nodes.slice(1).map((node) => link('local:aaa', node.id)) }, 'local:aaa');
   const description = JSON.parse(teamSkillMarkdown(team).match(/^description: (.*)$/m)[1]);
   assert.ok(description.length <= 100, String(description.length));
 });
 
 test('team secrets merge without touching the others', () => {
-  const key = teamSecretKey('bbbbbbbbbbbbbbbb');
+  const key = teamSecretKey('local:bbbbbbbbbbbbbbbb');
   assert.equal(key, 'A0_TEAM_BBBBBBBBBBBB');
   const stored = '# mine\nAPI=***\nA0_TEAM_AAA=***\nA0_TEAM_CCC=***';
   assert.deepEqual(mergeTeamSecrets(stored, ['A0_TEAM_AAA', key], { [key]: 'tok' }), {

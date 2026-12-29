@@ -9,7 +9,10 @@ const {
   topologyAliasForContainer,
   openAgentZeroSession,
   runTopologyProbeRequest,
+  topologyWithInstances,
+  assertTeamAddress,
   dropClonedTeam,
+  writeRemoteTeamSkill,
   writeTeamSkill,
   topologyMessagePayload,
   normalizeTopologyMessageResult,
@@ -61,7 +64,7 @@ test('deriveTopology builds local and remote nodes with saved roles and position
     { id: 'local:abcdef', kind: 'local', label: 'Local A', role: 'coordinator', position: { x: 10, y: 20 } },
     { id: 'remote:remote_1', kind: 'remote', label: 'Remote B', role: 'worker', position: { x: 30, y: 40 } }
   ]);
-  assert.equal(topology.edges[0].status, 'metadata');
+  assert.equal(topology.edges[0].status, 'ready');
 });
 
 test('deriveTopology marks connected local edges from network attachment state', () => {
@@ -349,6 +352,68 @@ test('a team skill appears with a link and leaves with it', async () => {
   files[TEAM_FILE] = 'old';
   await writeTeamSkill(fakeDocker(files, { running: false }), { ...topology, edges: [] }, 'local:aaa');
   assert.equal(files[TEAM_FILE], '');
+});
+
+test('a remote Instance gets and loses its team skill over its own API', async () => {
+  const calls = [];
+  const session = (reply) => ({ label: 'VPS', post: async (url, body) => { calls.push([url, body]); return { responseJson: reply }; } });
+  const topology = {
+    nodes: [
+      { id: 'local:aaa', label: 'Planner', role: 'coordinator' },
+      { id: 'remote:r1', kind: 'remote', label: 'VPS', role: 'worker', url: 'https://vps.example/' }
+    ],
+    edges: [{ source: 'local:aaa', target: 'remote:r1', connection: { connectedAt: '' } }]
+  };
+  await writeRemoteTeamSkill(session({ ok: true }), topology, 'remote:r1');
+  assert.equal(calls[0][0], '/api/edit_work_dir_file');
+  assert.equal(calls[0][1].path, TEAM_FILE);
+  assert.match(calls[0][1].content, /get work from: Planner/);
+
+  const alone = { ...topology, edges: [] };
+  await writeRemoteTeamSkill(session({ ok: false, error: 'Skill directory not found' }), alone, 'remote:r1');
+  assert.deepEqual(calls[1], ['/api/skills', { action: 'delete', skill_path: '/a0/usr/skills/launcher-team' }]);
+  await assert.rejects(writeRemoteTeamSkill(session({ error: 'Disk full' }), topology, 'remote:r1'), /VPS did not save/);
+});
+
+test('team tokens never travel over plain http or to a loopback target', () => {
+  const at = (url) => ({ name: 'VPS', url });
+  assertTeamAddress(at('https://vps.example/'), { isTarget: true });
+  assertTeamAddress(at('http://127.0.0.1:9000/'));
+  assert.throws(() => assertTeamAddress(at('http://vps.example/')), { code: 'TOPOLOGY_ADDRESS_INSECURE' });
+  assert.throws(() => assertTeamAddress(at('https://localhost:9000/'), { isTarget: true }), { code: 'TOPOLOGY_ADDRESS_LOCAL' });
+});
+
+test('the ends of a link decide whether it can delegate', () => {
+  const link = (id, source, target, connection) => ({ id, source, target, mode: 'metadata', connection });
+  const { edges } = deriveTopology({
+    nodes: [],
+    edges: [
+      link('out', 'local:abc', 'remote:r1', { connectedAt: 'now' }),
+      link('across', 'remote:r2', 'remote:r1'),
+      link('in', 'remote:r1', 'local:abc', { networkName: 'n' })
+    ]
+  }, [{ containerId: 'abc' }], [{ id: 'r1', url: 'https://a.example/' }, { id: 'r2', url: 'https://b.example/' }]);
+  assert.deepEqual(edges.map((edge) => [edge.mode, edge.status, edge.canConnect, edge.canDisconnect]), [
+    ['web', 'connected', false, true],
+    ['web', 'ready', true, false],
+    ['metadata', 'metadata', false, false]
+  ]);
+});
+
+test('the map follows renamed and deleted Instances and keeps link statuses', () => {
+  const link = { id: 'e1', source: 'local:abc', target: 'local:def', connection: { networkName: 'n' } };
+  const before = deriveTopology(
+    { nodes: [{ id: 'local:abc', role: 'coordinator' }], edges: [link, { id: 'e2', source: 'local:abc', target: 'remote:r1' }] },
+    [{ containerId: 'abc' }, { containerId: 'def' }],
+    [{ id: 'r1', name: 'VPS', url: 'https://vps.example/' }],
+    { networkMissing: true }
+  );
+  const after = topologyWithInstances(before, [{ containerId: 'abc', instanceName: 'Planner' }, { containerId: 'def' }], []);
+  assert.deepEqual(after.nodes.map((node) => [node.id, node.label, node.role]), [
+    ['local:abc', 'Planner', 'coordinator'],
+    ['local:def', 'Local Instance', 'peer']
+  ]);
+  assert.deepEqual(after.edges.map((edge) => [edge.id, edge.status, edge.canDisconnect]), [['e1', 'missing_network', true]]);
 });
 
 test('a clone leaves the team of its source behind', async () => {
