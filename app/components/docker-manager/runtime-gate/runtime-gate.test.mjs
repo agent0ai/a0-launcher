@@ -230,6 +230,11 @@ function buttonByText(document, text) {
   return buttons(document).find((button) => button.textContent === text) || null;
 }
 
+function setupPath(document) {
+  return document.querySelectorAll('.dm-setup-path-step')
+    .map((item) => `${item.textContent}:${item.className.replace(/^dm-setup-path-step ?/, '')}`);
+}
+
 function buttonByAction(document, action) {
   return buttons(document).find((button) => button.dataset.runtimeAction === action) || null;
 }
@@ -262,6 +267,25 @@ test('fresh onboarding offers only local and remote choices before any setup', a
       assert.equal(buttonByAction(document, 'add_remote_instance'), null);
     }
   }
+});
+
+test('first run owns the window while returning users get recovery as a dialog', () => {
+  const runtime = { platform: 'linux', state: 'not_provisioned', action: 'install', canProvision: true };
+  let document = installDom();
+  renderRuntimeGate({ stateLoaded: true, onboarding: 'new', dockerAvailable: false, runtime });
+  assert.ok(document.getElementById('runtimeSetupDialog').classList.contains('is-onboarding'));
+  assert.deepEqual(setupPath(document), []);
+
+  document = installDom();
+  renderRuntimeGate({ stateLoaded: true, onboarding: 'local', dockerAvailable: false, runtime });
+  assert.deepEqual(setupPath(document), ['Runtime:is-current', 'Agent Zero:', 'First Instance:']);
+  assert.equal(document.querySelector('.sv-progress-track'), null, 'nothing has started, so no progress is shown');
+  assert.equal(document.querySelector('.dm-onboarding-symbol').classList.contains('is-working'), false);
+
+  document = installDom();
+  openRuntimeSetup({ stateLoaded: true, onboarding: 'complete', dockerAvailable: false, runtime });
+  assert.equal(document.getElementById('runtimeSetupDialog').classList.contains('is-onboarding'), false);
+  buttonByText(document, 'Close').dispatchEvent(new MiniEvent('click'));
 });
 
 test('completed and unknown onboarding never opens automatically, including stale progress', () => {
@@ -422,7 +446,7 @@ test('Docker Desktop installed but stopped starts Docker Desktop instead of open
 
   const model = normalizedRuntimeGate(state);
   assert.equal(model.action.label, 'Start Docker Desktop');
-  assert.equal(buttonByText(document, 'Open Install Guide'), null);
+  assert.equal(buttonByText(document, 'Open install guide'), null);
 
   let setupCount = 0;
   let guideCount = 0;
@@ -431,7 +455,7 @@ test('Docker Desktop installed but stopped starts Docker Desktop instead of open
     openDockerDownload: () => { guideCount += 1; }
   });
   assert.ok(buttonByText(document, 'Start Docker Desktop'));
-  assert.equal(buttonByText(document, 'Open Install Guide'), null);
+  assert.equal(buttonByText(document, 'Open install guide'), null);
   buttonByText(document, 'Start Docker Desktop').dispatchEvent(new MiniEvent('click'));
   assert.equal(setupCount, 1);
   assert.equal(guideCount, 0);
@@ -529,15 +553,16 @@ test('completed runtime setup prompts for image download only when no image is i
 
   const model = normalizedRuntimeGate(state);
   assert.equal(model.success, true);
-  assert.equal(model.headline, 'Runtime Ready');
+  assert.equal(model.headline, 'Runtime ready');
   assert.equal(model.action.label, 'Download Agent Zero');
   assert.deepEqual(model.setupOptions.map((option) => option.value), ['latest', 'v1.20']);
 
   let installCalled = false;
   assert.equal(renderRuntimeGate(state, { installOrSync: () => { installCalled = true; } }), true);
-  assert.ok(document.querySelector('.dm-runtime-success'));
-  assert.equal(document.querySelector('.dm-runtime-gate-detail')?.textContent, 'Agent Zero can run on this computer now.');
-  assert.equal(document.querySelector('.dm-runtime-install-text')?.textContent, 'Download Agent Zero to create your first Instance.');
+  assert.deepEqual(setupPath(document), ['Runtime ready:is-done', 'Agent Zero:is-current', 'First Instance:']);
+  assert.ok(document.querySelector('.dm-onboarding-symbol').classList.contains('is-awake'));
+  assert.equal(document.querySelector('.dm-runtime-gate-detail')?.textContent, 'Download Agent Zero to create your first Instance.');
+  assert.equal(document.querySelector('.dm-runtime-install-text'), null, 'the page says it once');
   assert.equal(document.querySelector('#runtimeSetupTag')?.value, 'latest');
   assert.equal(document.querySelector('#runtimeEndpointChoice'), null);
   assert.equal(buttonByAction(document, 'add_remote_instance'), null);
@@ -584,7 +609,7 @@ test('completed runtime setup runs an already-installed image when no local inst
     activateTag: () => { runCalled = true; }
   });
 
-  assert.equal(document.querySelector('.dm-runtime-install-text')?.textContent, "Agent Zero is already downloaded. Start an Instance when you're ready.");
+  assert.equal(document.querySelector('.dm-runtime-gate-detail')?.textContent, "Agent Zero is already downloaded. Start an Instance when you're ready.");
   assert.equal(document.querySelector('#runtimeSetupTag')?.value, 'latest');
   buttonByText(document, 'Run Agent Zero').dispatchEvent(new MiniEvent('click'));
 
@@ -905,7 +930,7 @@ test('manual and relogin states stay blocked with recovery actions', () => {
   };
   let openedUrl = '';
   renderRuntimeGate(manual, { openDockerDownload: (url) => { openedUrl = url; } });
-  buttonByText(document, 'Open Install Guide').dispatchEvent(new MiniEvent('click'));
+  buttonByText(document, 'Open install guide').dispatchEvent(new MiniEvent('click'));
   assert.equal(openedUrl, manual.runtime.manualUrl);
 
   document = installDom();

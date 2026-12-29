@@ -46,6 +46,23 @@ function setPageBlocked(blocked) {
   else page.removeAttribute("aria-hidden");
 }
 
+function fmtBytes(bytes) {
+  if (bytes === null || bytes === undefined || bytes === "" || !Number.isFinite(Number(bytes))) return "Unknown";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = Number(bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`;
+}
+
+// Free space reads as a rounded-down whole number: "113 GB free".
+function freeSpaceText(bytes) {
+  return Number(bytes) > 0 ? `${fmtBytes(bytes).replace(/\.\d+/, "")} free` : "";
+}
+
 function closeDialog(dialog) {
   if (dialog && dialog.parentNode) dialog.parentNode.removeChild(dialog);
 }
@@ -59,5 +76,7 @@ export {
   makeButton,
   focusableWithin,
   setPageBlocked,
+  fmtBytes,
+  freeSpaceText,
   closeDialog
 };

@@ -9,7 +9,9 @@ import {
   shouldShowSetupShowcase,
   unmountSetupShowcase
 } from "../setup-showcase/setup-showcase.js";
-import { percentValue, progressMetaText } from "../progress-eta.js";
+import { percentValue, progressLevel, progressMetaText } from "../progress-eta.js";
+import { updateLiveSymbol } from "../live-symbol.js";
+import { mountSetupPage, syncSetupPath } from "../setup-page.js";
 import { asText, clearChildren, focusableWithin, makeButton, setPageBlocked } from "../component-utils.js";
 
 const OPERATION_DIALOG_ID = "operationProgressDialog";
@@ -27,19 +29,19 @@ function operationKey(progress = null) {
 function operationHeadline(progress = null) {
   const status = asText(progress?.status);
   const type = asText(progress?.type) || "operation";
-  if (type === "install" && status === "completed") return "Finish Agent Zero Setup";
+  if (type === "install" && status === "completed") return "Finish setting up Agent Zero";
   const labels = {
     install: { running: "Installing Agent Zero", failed: "Install failed", canceled: "Install canceled" },
     update: { running: "Downloading Agent Zero", failed: "Download failed", canceled: "Download canceled" },
-    activate: { running: "Running Agent Zero", failed: "Run failed", canceled: "Run canceled" },
+    activate: { running: "Starting the Instance", failed: "The Instance did not start", canceled: "Start canceled" },
     rollback: { running: "Rolling back Agent Zero", failed: "Rollback failed", canceled: "Rollback canceled" },
     start: { running: "Starting Agent Zero", failed: "Start failed", canceled: "Start canceled" },
     stop: { running: "Stopping Agent Zero", failed: "Stop failed", canceled: "Stop canceled" },
-    delete_instance: { running: "Deleting Agent Zero instance", failed: "Delete failed", canceled: "Delete canceled" },
-    clone_instance: { running: "Cloning instance", failed: "Clone failed", canceled: "Clone canceled" },
-    migrate_workspace: { running: "Persisting /a0/usr data", failed: "Persist failed", canceled: "Persist canceled" },
-    backup_workspace: { running: "Backing up /a0/usr", failed: "Backup failed", canceled: "Backup canceled" },
-    restore_workspace: { running: "Restoring /a0/usr", failed: "Restore failed", canceled: "Restore canceled" },
+    delete_instance: { running: "Deleting the Instance", failed: "Delete failed", canceled: "Delete canceled" },
+    clone_instance: { running: "Cloning the Instance", failed: "Clone failed", canceled: "Clone canceled" },
+    migrate_workspace: { running: "Making the workspace persistent", failed: "The workspace could not be made persistent", canceled: "Canceled" },
+    backup_workspace: { running: "Backing up the workspace", failed: "Backup failed", canceled: "Backup canceled" },
+    restore_workspace: { running: "Restoring the workspace", failed: "Restore failed", canceled: "Restore canceled" },
     developer_run: { running: "Running developer image", failed: "Developer image failed", canceled: "Developer image canceled" },
     developer_project: { running: "Running Docker project", failed: "Docker project failed", canceled: "Docker project canceled" },
     operation: { running: "Working on Agent Zero", failed: "Operation failed", canceled: "Operation canceled" }
@@ -60,7 +62,7 @@ function operationDetail(progress = null) {
   if (asText(progress?.type) === "install" && status === "completed") {
     return "Agent Zero is downloaded. Finish the first Instance choices before it starts.";
   }
-  return asText(progress?.detail) || asText(progress?.message) || "Working...";
+  return asText(progress?.detail) || asText(progress?.message) || "Working…";
 }
 
 function operationPhase(progress = null) {
@@ -154,6 +156,7 @@ function normalizedOperationDialog(state = {}) {
       status
     }),
     phase: operationPhase(progress),
+    stopped: status === "failed" || status === "canceled",
     primary: actions.primary,
     secondary: actions.secondary
   };
@@ -193,6 +196,8 @@ function updateProgress(model, root) {
   const fill = root.querySelector(".dm-operation-progress-fill");
   if (phase) phase.textContent = model.phase;
   if (percent) percent.textContent = model.progressMeta;
+  // A stopped operation has a reason to read, not a bar to watch.
+  root.querySelector(".dm-runtime-progress")?.classList?.toggle("is-stopped", !!model.stopped);
   if (fill) {
     fill.className = `sv-progress-fill dm-operation-progress-fill${model.indeterminate ? " indeterminate" : ""}`;
     fill.style.width = model.indeterminate ? "" : `${model.progress === null ? 0 : model.progress}%`;
@@ -218,7 +223,7 @@ function syncActionButton(wrap, action, className, state, actions) {
   wrap.appendChild(button);
 }
 
-function createOperationDialogShell() {
+function createOperationDialogShell(firstRun = false) {
   const backdrop = document.createElement("div");
   backdrop.id = OPERATION_DIALOG_ID;
   backdrop.className = "dm-dialog-backdrop dm-operation-backdrop";
@@ -235,6 +240,7 @@ function createOperationDialogShell() {
   dialog.setAttribute("aria-labelledby", "operationDialogTitle");
   dialog.tabIndex = -1;
   dialog.addEventListener("click", (event) => event.stopPropagation());
+  if (firstRun) mountSetupPage(backdrop, dialog);
 
   const header = document.createElement("div");
   header.className = "dm-dialog-header";
@@ -247,7 +253,7 @@ function createOperationDialogShell() {
   close.type = "button";
   close.className = "button dm-dialog-close dm-operation-close";
   close.setAttribute("aria-label", "Close");
-  close.textContent = "×";
+  close.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
   close.hidden = true;
   close.disabled = true;
   close.addEventListener("click", (event) => {
@@ -299,6 +305,18 @@ function syncHeaderCloseButton(backdrop, state, actions) {
   button.dataset.operationActionKey = `${operationKey(state?.progress)}:${action.kind}`;
 }
 
+function syncFirstRunPage(backdrop, progress = null) {
+  const symbol = backdrop.querySelector(".dm-onboarding-symbol");
+  if (!symbol) return;
+  const downloading = asText(progress?.type) === "install";
+  const running = asText(progress?.status) === "running";
+  syncSetupPath(backdrop, downloading ? 1 : 2);
+  updateLiveSymbol(symbol, {
+    awake: true,
+    progress: downloading ? progressLevel(progress) : running ? 100 : null
+  });
+}
+
 function updateOperationDialog(backdrop, model, state, actions) {
   const title = backdrop.querySelector(".dm-operation-title");
   if (title) title.textContent = model.headline;
@@ -320,12 +338,16 @@ function updateOperationDialog(backdrop, model, state, actions) {
     else unmountSetupShowcase(body);
   }
   updateProgress(model, backdrop);
+  syncFirstRunPage(backdrop, state?.progress);
 
-  const secondaryClass = model.secondary?.kind === "cancel" ? "button cancel" : "button";
-  syncActionButton(backdrop.querySelector(".dm-operation-secondary"), model.secondary, secondaryClass, state, actions);
+  syncActionButton(backdrop.querySelector(".dm-operation-secondary"), model.secondary, "button", state, actions);
 
-  const primaryClass = model.primary ? "button confirm" : "button";
-  syncActionButton(backdrop.querySelector(".dm-operation-primary"), model.primary, primaryClass, state, actions);
+  // The title already says what is running, so waiting needs no button.
+  const primary = model.primary?.kind === "wait" ? null : model.primary;
+  const primaryClass = primary?.kind === "close" ? "button" : "button confirm";
+  syncActionButton(backdrop.querySelector(".dm-operation-primary"), primary, primaryClass, state, actions);
+  const footer = backdrop.querySelector(".dm-dialog-footer");
+  if (footer) footer.hidden = !primary && !model.secondary;
 }
 
 function hasOtherBlockingDialog() {
@@ -352,6 +374,7 @@ function blockModalKeyboard(event) {
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
+    root.querySelector(".dm-operation-close:not([hidden])")?.click();
     return;
   }
 
@@ -427,7 +450,8 @@ function renderOperationDialog(state = {}, actions = {}) {
   let backdrop = document.getElementById(OPERATION_DIALOG_ID);
   const isNew = !backdrop;
   if (!backdrop) {
-    backdrop = createOperationDialogShell();
+    // Decided once per dialog: finding the new Instance completes onboarding mid-operation.
+    backdrop = createOperationDialogShell(state?.onboarding === "local");
     document.body.appendChild(backdrop);
   }
   updateOperationDialog(backdrop, model, state, actions);

@@ -1,5 +1,7 @@
 import { percentValue, progressMetaText } from "../progress-eta.js";
-import { asText, focusableWithin, makeButton, setPageBlocked } from "../component-utils.js";
+import { asText, focusableWithin, freeSpaceText, makeButton, setPageBlocked } from "../component-utils.js";
+import { updateLiveSymbol } from "../live-symbol.js";
+import { mountSetupPage, syncSetupPath } from "../setup-page.js";
 import { openAddRemoteInstanceDialog } from "../remote-instance-dialog.js";
 import { openCreateLocalInstanceDialog } from "../run-instance-dialog.js";
 
@@ -63,7 +65,7 @@ function isDockerDesktopStopped(runtime) {
 
 function setupActionButtonLabel(value = "") {
   const label = asText(value);
-  if (!label || label === "Setup Agent Zero" || label === "Continue Setup") return "Continue";
+  if (!label || /^(?:Setup|Set up) Agent Zero$|^Continue Setup$/.test(label)) return "Continue";
   return label;
 }
 
@@ -124,11 +126,12 @@ function decorateSteps(kind, phase, status, mode) {
 
 function headlineForRuntime(runtime, progress = null) {
   const headline = asText(progress?.headline);
-  if (headline) return headline;
+  // Older shells still send the misspelled headline.
+  if (headline && headline !== "Setup Agent Zero") return headline;
   if (isDockerDesktopStopped(runtime)) return "Docker Desktop is not running";
-  if (runtime?.state === "manual_install" || runtime?.state === "unsupported") return "Manual Runtime Setup Needed";
-  if (runtime?.state === "needs_relogin") return "Finish Docker Access Setup";
-  return "Setup Agent Zero";
+  if (runtime?.state === "manual_install" || runtime?.state === "unsupported") return "Install the runtime yourself";
+  if (runtime?.state === "needs_relogin") return "Finish setting up Docker access";
+  return "Set up Agent Zero";
 }
 
 function detailForRuntime(runtime, progress = null) {
@@ -173,7 +176,7 @@ function actionForRuntime(runtime, progress = null) {
   }
 
   if ((runtime.state === "manual_install" || runtime.state === "unsupported") && asText(runtime.manualUrl)) {
-    return { kind: "guide", label: "Open Install Guide" };
+    return { kind: "guide", label: "Open install guide" };
   }
 
   return { kind: "refresh", label: "Refresh" };
@@ -370,8 +373,8 @@ function normalizedRuntimeGate(state = {}) {
     : [];
 
   return {
-    headline: success ? "Runtime Ready" : headlineForRuntime(runtime, progress),
-    detail: success ? "Agent Zero can run on this computer now." : detailForRuntime(runtime, progress),
+    headline: success ? "Runtime ready" : headlineForRuntime(runtime, progress),
+    detail: success ? successTextForMode(successMode) : detailForRuntime(runtime, progress),
     showDetail: success || status !== "running",
     phase,
     status: success ? "completed" : status,
@@ -387,7 +390,8 @@ function normalizedRuntimeGate(state = {}) {
     success,
     setupFlow,
     successMode,
-    setupText: setupFlow ? successTextForMode(successMode) : "",
+    // On success the page already opens with this sentence.
+    setupText: setupFlow && !success ? successTextForMode(successMode) : "",
     setupOptions,
     setupTag: setupOptions.some((option) => option.value === "latest") ? "latest" : (setupOptions[0]?.value || "latest"),
     runtimeOptions: setupFlow ? runtimeOptions : [],
@@ -440,8 +444,13 @@ function runtimeStepIcon(status) {
   if (status === "done") return "check";
   if (status === "failed") return "error";
   if (status === "canceled") return "block";
-  if (status === "running" || status === "current") return "progress_activity";
+  if (status === "running") return "progress_activity";
   return "radio_button_unchecked";
+}
+
+function syncRuntimeStepIcon(icon, status) {
+  icon.className = `material-symbols-outlined dm-runtime-step-icon${status === "running" ? " spin" : ""}`;
+  icon.textContent = runtimeStepIcon(status);
 }
 
 function renderRuntimeDetails(model, parent) {
@@ -454,7 +463,7 @@ function renderRuntimeDetails(model, parent) {
   summary.className = "dm-runtime-details-summary";
 
   const label = document.createElement("span");
-  label.textContent = "See more";
+  label.textContent = "Steps";
   summary.appendChild(label);
   details.appendChild(summary);
 
@@ -470,9 +479,8 @@ function renderRuntimeDetails(model, parent) {
     item.setAttribute("role", "listitem");
 
     const icon = document.createElement("span");
-    icon.className = "material-symbols-outlined dm-runtime-step-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = runtimeStepIcon(status);
+    syncRuntimeStepIcon(icon, status);
     item.appendChild(icon);
 
     const text = document.createElement("span");
@@ -550,17 +558,14 @@ function renderSetupChoice(model, parent, selectedTag = "") {
   const wrap = document.createElement("div");
   wrap.className = "dm-runtime-install-choice";
 
-  const text = document.createElement("div");
-  text.className = "dm-runtime-install-text";
-  text.textContent = model.setupText || "Choose an Agent Zero image.";
-  wrap.appendChild(text);
+  if (model.setupText) appendText(wrap, "dm-runtime-install-text", model.setupText);
 
   const field = document.createElement("div");
   field.className = "dm-field";
 
   const label = document.createElement("label");
   label.setAttribute("for", "runtimeSetupTag");
-  label.textContent = "Agent Zero image";
+  label.textContent = "Version";
   field.appendChild(label);
 
   const select = document.createElement("select");
@@ -580,53 +585,62 @@ function renderSetupChoice(model, parent, selectedTag = "") {
   return select;
 }
 
-function renderSetupOption(parent, { titleText, detailText, action, iconText, labelText }) {
-  const wrap = document.createElement("div");
-  wrap.className = "dm-runtime-remote-option";
-
-  const copy = document.createElement("div");
-  copy.className = "dm-runtime-remote-copy";
-
-  const title = document.createElement("div");
-  title.className = "dm-runtime-remote-title";
-  title.textContent = titleText;
-
-  const detail = document.createElement("div");
-  detail.className = "dm-runtime-remote-detail";
-  detail.textContent = detailText;
-
-  copy.appendChild(title);
-  copy.appendChild(detail);
-
+// The two places an Instance can live: whole-row choices, equal in weight.
+function renderSetupOption(parent, { titleText, detailText, action, iconText }) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "button";
+  button.className = "dm-setup-choice";
   button.dataset.runtimeAction = action;
 
   const icon = document.createElement("span");
-  icon.className = "material-symbols-outlined";
+  icon.className = "material-symbols-outlined dm-setup-choice-icon";
   icon.setAttribute("aria-hidden", "true");
   icon.textContent = iconText;
 
-  const label = document.createElement("span");
-  label.textContent = labelText;
+  const copy = document.createElement("span");
+  copy.className = "dm-setup-choice-copy";
+  const title = document.createElement("span");
+  title.className = "dm-setup-choice-title";
+  title.textContent = titleText;
+  const detail = document.createElement("span");
+  detail.className = "dm-setup-choice-detail";
+  detail.textContent = detailText;
+  copy.appendChild(title);
+  copy.appendChild(detail);
+
+  const arrow = document.createElement("span");
+  arrow.className = "material-symbols-outlined dm-setup-choice-arrow";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "chevron_right";
 
   button.appendChild(icon);
-  button.appendChild(label);
-  wrap.appendChild(copy);
-  wrap.appendChild(button);
-  parent.appendChild(wrap);
+  button.appendChild(copy);
+  button.appendChild(arrow);
+  parent.appendChild(button);
   return button;
+}
+
+function localChoiceDetail(state = {}) {
+  if (!isRuntimeReady(state)) return "The Launcher sets up everything it needs.";
+  const free = freeSpaceText(state?.storage?.freeBytes);
+  return hasInstalledAgentZeroImage(state)
+    ? "Agent Zero is already downloaded here."
+    : `This computer is ready${free ? `, with ${free}` : ""}.`;
+}
+
+function setupPathIndex(model) {
+  if (!model.success) return 0;
+  return model.successMode === "install" ? 1 : 2;
 }
 
 function hasOtherBlockingDialog() {
   return !!document.getElementById("operationProgressDialog");
 }
 
-function focusFirstControl(root) {
-  const control = root.querySelector("button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
-  const target = control || root.querySelector(".dm-runtime-gate");
-  target?.focus?.();
+// The dialog itself takes focus, so Tab starts at its first control and no
+// button looks chosen before the user moves.
+function focusDialog(root) {
+  root.querySelector(".dm-runtime-gate")?.focus?.();
 }
 
 function blockModalKeyboard(event) {
@@ -636,6 +650,7 @@ function blockModalKeyboard(event) {
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
+    root.querySelector('[data-runtime-action="close"]')?.click();
     return;
   }
 
@@ -667,7 +682,7 @@ function openRemoteInstanceSetup(actions = {}, state = {}) {
   openAddRemoteInstanceDialog({
     title: "Add remote Instance",
     submitLabel: "Add Instance",
-    intro: "Connect this launcher to Agent Zero already running on a VPS or another URL. You can set up a local Instance later.",
+    intro: "You can set up a local Instance later.",
     onCancel: () => {
       renderRuntimeGate(window.__dmLastState || state, actions);
     },
@@ -682,6 +697,9 @@ function openRemoteInstanceSetup(actions = {}, state = {}) {
       }
     }
   });
+  const dialog = document.getElementById("remoteInstanceDialog");
+  const form = dialog?.querySelector(".dm-dialog");
+  if (form) mountSetupPage(dialog, form, { path: false });
 }
 
 async function runAction(action, runtime, actions, root = null) {
@@ -737,6 +755,9 @@ function renderRuntimeGate(state = {}, actions = {}) {
   const previousRuntimeEndpointId = asText(existing?.querySelector?.("#runtimeEndpointChoice")?.value);
   const model = normalizedRuntimeGate(state);
   const welcome = state.onboarding === "new" && requestedSetupDocument !== document;
+  // First run owns the whole window; returning users get recovery as a dialog.
+  const onboarding = state.onboarding !== "complete" && requestedSetupDocument !== document;
+  const stage = welcome ? "welcome" : model.success ? "ready" : model.status;
   const runningKey = model.status === "running" ? asText(state.progress?.opId) : "";
   const stepItems = existing?.querySelectorAll(".dm-runtime-step");
   if (runningKey && existing?.dataset.runningKey === runningKey && stepItems.length === model.steps.length) {
@@ -749,18 +770,20 @@ function renderRuntimeGate(state = {}, actions = {}) {
     model.steps.forEach((step, index) => {
       const item = stepItems[index];
       item.className = `dm-runtime-step is-${step.status}`;
-      item.querySelector(".dm-runtime-step-icon").textContent = runtimeStepIcon(step.status);
+      syncRuntimeStepIcon(item.querySelector(".dm-runtime-step-icon"), step.status);
       item.querySelector(".dm-runtime-step-label").textContent = step.label;
     });
     return true;
   }
   const detailsOpen = existing?.querySelector(".dm-runtime-details")?.open ?? true;
+  const entering = existing?.dataset.stage !== stage;
   if (existing) existing.remove();
 
   const backdrop = document.createElement("div");
   backdrop.id = RUNTIME_GATE_ID;
   backdrop.dataset.runningKey = runningKey;
-  backdrop.className = "dm-dialog-backdrop dm-runtime-gate-backdrop";
+  backdrop.dataset.stage = stage;
+  backdrop.className = `dm-dialog-backdrop dm-runtime-gate-backdrop${entering ? " is-entering" : ""}`;
   backdrop.setAttribute("role", "presentation");
   backdrop.addEventListener("click", (event) => {
     event.preventDefault();
@@ -775,6 +798,15 @@ function renderRuntimeGate(state = {}, actions = {}) {
   dialog.tabIndex = -1;
   dialog.addEventListener("click", (event) => event.stopPropagation());
 
+  if (onboarding) {
+    const symbol = mountSetupPage(backdrop, dialog, { path: !welcome });
+    updateLiveSymbol(symbol, {
+      awake: !welcome && model.success,
+      working: !welcome && model.status === "running"
+    });
+    if (!welcome) syncSetupPath(dialog, setupPathIndex(model));
+  }
+
   const header = document.createElement("div");
   header.className = "dm-dialog-header";
 
@@ -788,30 +820,34 @@ function renderRuntimeGate(state = {}, actions = {}) {
   body.className = "dm-dialog-body";
   let runtimeChoice = null;
   if (welcome) {
-    const remote = renderSetupOption(body, {
-      titleText: "Agent Zero is already hosted?",
-      detailText: "Add its URL and use the launcher without local setup.",
-      action: "add_remote_instance", iconText: "add_link", labelText: "Add remote Instance"
-    });
-    remote.addEventListener("click", () => openRemoteInstanceSetup(actions, state));
+    appendText(body, "dm-onboarding-lead", "Where should your first Instance live? You can add more later.");
     const local = renderSetupOption(body, {
-      titleText: "Run Agent Zero on this computer",
-      detailText: "Set up a local runtime and create your first Instance.",
-      action: "choose_local", iconText: "computer", labelText: "Setup local Instance"
+      titleText: "On this computer",
+      detailText: localChoiceDetail(state),
+      action: "choose_local", iconText: "computer"
     });
     local.addEventListener("click", async () => {
       local.disabled = true;
       try { await actions?.beginLocalSetup?.(); }
       finally { local.disabled = false; }
     });
+    const remote = renderSetupOption(body, {
+      titleText: "On a server",
+      detailText: "Connect one you already host. Nothing to install here.",
+      action: "add_remote_instance", iconText: "dns"
+    });
+    remote.addEventListener("click", () => openRemoteInstanceSetup(actions, state));
   } else {
-    if (model.showDetail) appendText(body, "dm-runtime-gate-detail", model.detail);
-    renderSuccess(model, body);
+    if (model.showDetail) {
+      appendText(body, `dm-runtime-gate-detail${model.status === "failed" ? " is-failed" : ""}`, model.detail);
+    }
+    if (!onboarding) renderSuccess(model, body);
     runtimeChoice = renderRuntimeChoice(model, body, previousRuntimeEndpointId);
     renderSetupChoice(model, body, previousSetupTag);
   }
   if (!welcome && !model.success) {
-    renderProgress(model, body);
+    // Only work under way has progress; the steps show where it stopped.
+    if (model.status === "running") renderProgress(model, body);
     renderRuntimeDetails(model, body);
     const details = body.querySelector(".dm-runtime-details");
     if (details) details.open = detailsOpen;
@@ -828,6 +864,7 @@ function renderRuntimeGate(state = {}, actions = {}) {
 
   if (requestedSetupDocument === document && model.status !== "running") {
     const close = makeButton("Close", "button");
+    close.dataset.runtimeAction = "close";
     close.addEventListener("click", () => {
       requestedSetupDocument = null;
       removeRuntimeGate();
@@ -836,7 +873,7 @@ function renderRuntimeGate(state = {}, actions = {}) {
   }
 
   if (!["refresh", "wait", "install_image", "run_image", "continue"].includes(model.action.kind)) {
-    const refresh = makeButton("Refresh", "button", false);
+    const refresh = makeButton("Check again", "button", false);
     refresh.dataset.runtimeAction = "refresh";
     refresh.addEventListener("click", () => actions?.refresh?.());
     secondary.appendChild(refresh);
@@ -860,7 +897,7 @@ function renderRuntimeGate(state = {}, actions = {}) {
   if (!welcome) dialog.appendChild(footer);
   backdrop.appendChild(dialog);
   document.body.appendChild(backdrop);
-  focusFirstControl(backdrop);
+  focusDialog(backdrop);
   return true;
 }
 

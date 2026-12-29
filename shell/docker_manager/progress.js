@@ -146,7 +146,7 @@ function runtimeSetupProgressPatch(assessment = null, message = '', progress = n
     || (message && status === 'running' ? phaseForMessage(message, kind) : '') || previous?.phase || '';
   const numericProgress = clampProgress(progress);
   const patch = {
-    headline: 'Setup Agent Zero',
+    headline: 'Set up Agent Zero',
     detail,
     message: detail,
     progress: numericProgress,

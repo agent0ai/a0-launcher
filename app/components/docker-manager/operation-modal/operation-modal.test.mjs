@@ -298,10 +298,10 @@ test('running image pull shows a minute-level ETA near the percentage', () => {
     };
 
     const model = normalizedOperationDialog(state);
-    assert.equal(model.progressMeta, '50% · ~5 min remaining');
+    assert.equal(model.progressMeta, '50%, about 5 min left');
 
     renderOperationDialog(state, {});
-    assert.equal(document.querySelector('.dm-operation-percent')?.textContent, '50% · ~5 min remaining');
+    assert.equal(document.querySelector('.dm-operation-percent')?.textContent, '50%, about 5 min left');
   } finally {
     Date.now = originalNow;
   }
@@ -321,7 +321,7 @@ test('extraction renders its own percentage and ETA after overlapping downloads'
     } };
     renderOperationDialog(state, {});
     assert.equal(document.querySelector('.dm-operation-phase').textContent, 'Extracting');
-    assert.equal(document.querySelector('.dm-operation-percent').textContent, '60% · ~2 min remaining');
+    assert.equal(document.querySelector('.dm-operation-percent').textContent, '60%, about 2 min left');
     assert.equal(document.querySelector('.dm-operation-progress-fill').style.width, '60%');
 
     state.progress.progress = 40;
@@ -382,6 +382,26 @@ test('first image pull offers background progress without separate launch choice
   assert.equal(buttonByText(document, 'Skip'), null);
   assert.equal(document.getElementById('firstSetupRunInstance'), null);
   assert.equal(document.getElementById('firstSetupStorageMode'), null);
+});
+
+test('the first download continues the first-run page and later ones stay a dialog', () => {
+  const progress = { opId: 'op', type: 'install', status: 'running', message: 'Downloading', progress: 40, downloadProgress: 40, canCancel: true };
+  let document = installDom();
+  renderOperationDialog({ onboarding: 'local', containers: [], progress }, {});
+  const backdrop = document.getElementById('operationProgressDialog');
+  const path = () => document.querySelectorAll('.dm-setup-path-step').map((item) => item.textContent);
+  assert.ok(backdrop.classList.contains('is-onboarding'));
+  assert.deepEqual(path(), ['Runtime ready', 'Agent Zero', 'First Instance']);
+  assert.ok(document.querySelector('.dm-onboarding-symbol').classList.contains('is-filling'));
+
+  // The new container completes onboarding while the same operation is still finishing.
+  renderOperationDialog({ onboarding: 'complete', containers: [{ containerId: 'a' }], progress: { opId: 'op', type: 'activate', status: 'running' } }, {});
+  assert.ok(document.getElementById('operationProgressDialog').classList.contains('is-onboarding'));
+  assert.deepEqual(path(), ['Runtime ready', 'Agent Zero ready', 'First Instance']);
+
+  document = installDom();
+  renderOperationDialog({ onboarding: 'complete', containers: [], progress }, {});
+  assert.equal(document.getElementById('operationProgressDialog').classList.contains('is-onboarding'), false);
 });
 
 test('first download can stay in the background through extraction and still surface failure', () => {
@@ -519,12 +539,12 @@ test('workspace persistence operation uses persistence wording', () => {
     }
   });
 
-  assert.equal(model.headline, 'Persisting /a0/usr data');
-  assert.equal(model.primary?.label, 'Persisting /a0/usr data');
+  assert.equal(model.headline, 'Making the workspace persistent');
+  assert.equal(model.primary?.label, 'Making the workspace persistent');
   assert.equal(model.detail, 'Creating persistent replacement');
 });
 
-test('workspace backup and restore operations use Agent Zero usr wording', () => {
+test('workspace backup and restore operations name the workspace', () => {
   installDom();
   const backup = normalizedOperationDialog({
     progress: {
@@ -543,11 +563,11 @@ test('workspace backup and restore operations use Agent Zero usr wording', () =>
     }
   });
 
-  assert.equal(backup.headline, 'Backing up /a0/usr');
-  assert.equal(backup.primary?.label, 'Backing up /a0/usr');
+  assert.equal(backup.headline, 'Backing up the workspace');
+  assert.equal(backup.primary?.label, 'Backing up the workspace');
   assert.equal(backup.detail, 'Reading /a0/usr data');
-  assert.equal(restore.headline, 'Restoring /a0/usr');
-  assert.equal(restore.primary?.label, 'Restoring /a0/usr');
+  assert.equal(restore.headline, 'Restoring the workspace');
+  assert.equal(restore.primary?.label, 'Restoring the workspace');
   assert.equal(restore.detail, 'Writing /a0/usr data');
 });
 

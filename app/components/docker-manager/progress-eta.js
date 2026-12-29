@@ -39,10 +39,10 @@ function estimateEtaText({
   if (completedProgress <= 0) return "";
   const remainingMs = (elapsedMs / completedProgress) * (100 - effectiveProgress);
   if (!Number.isFinite(remainingMs) || remainingMs <= 0 || remainingMs > 24 * 60 * 60 * 1000) return "";
-  if (remainingMs < 60_000) return "<1 min remaining";
+  if (remainingMs < 60_000) return "less than a minute left";
 
   const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-  return `~${minutes} min remaining`;
+  return `about ${minutes} min left`;
 }
 
 function progressMetaText({
@@ -57,7 +57,7 @@ function progressMetaText({
   const numericProgress = percentValue(progress);
   const percentText = !indeterminate && numericProgress !== null ? `${Math.round(numericProgress)}%` : "";
   const etaText = indeterminate ? "" : estimateEtaText({ startedAt, status, progress: numericProgress, progressStartValue, fallbackProgress, nowMs });
-  return [percentText, etaText].filter(Boolean).join(" · ");
+  return [percentText, etaText].filter(Boolean).join(", ");
 }
 
 // Image pulls report download and extraction as separate 0-100 phases; the

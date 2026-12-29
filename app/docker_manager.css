@@ -144,6 +144,48 @@ body {
   margin: 0 0.75rem 1.5rem;
 }
 
+.dm-wordmark {
+  width: 160px;
+  height: 34px;
+}
+
+.dm-symbol,
+.dm-symbol svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dm-symbol-peak,
+.dm-symbol-base {
+  fill: var(--dm-symbol-rest, var(--dm-brand-grey));
+  transition: fill 0.6s ease;
+}
+
+.dm-symbol-fill {
+  fill: var(--dm-symbol-lit, var(--dm-icon-blue));
+  opacity: 0;
+}
+
+.dm-symbol-level {
+  transform: scaleY(var(--dm-symbol-level, 0));
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transition: transform 0.4s ease;
+}
+
+.dm-symbol.is-working .dm-symbol-base {
+  fill: var(--dm-brand-grey);
+}
+
+.dm-symbol.is-awake .dm-symbol-base {
+  fill: var(--dm-symbol-lit, var(--dm-icon-blue));
+}
+
+.dm-symbol.is-filling .dm-symbol-fill {
+  opacity: 1;
+}
+
 .dm-nav-list {
   display: flex;
   flex-direction: column;
@@ -498,6 +540,28 @@ body {
   border-radius: 0;
   background: transparent;
   padding: 0.9rem 0;
+}
+
+.dm-tab-content[data-tab="sessions"] > x-component > .section::-webkit-scrollbar,
+.sv-list-scroll.dm-official-list-scroll::-webkit-scrollbar,
+.dm-advanced-tab-panel.is-active::-webkit-scrollbar,
+.dm-settings-tab-panel.is-active::-webkit-scrollbar,
+.dm-dialog-body::-webkit-scrollbar,
+.dm-card-menu-popover::-webkit-scrollbar,
+.dm-logs-body::-webkit-scrollbar,
+.dm-developer-output-text::-webkit-scrollbar {
+  width: var(--dm-scrollbar-w);
+}
+
+.dm-tab-content[data-tab="sessions"] > x-component > .section::-webkit-scrollbar-track,
+.sv-list-scroll.dm-official-list-scroll::-webkit-scrollbar-track,
+.dm-advanced-tab-panel.is-active::-webkit-scrollbar-track,
+.dm-settings-tab-panel.is-active::-webkit-scrollbar-track,
+.dm-dialog-body::-webkit-scrollbar-track,
+.dm-card-menu-popover::-webkit-scrollbar-track,
+.dm-logs-body::-webkit-scrollbar-track,
+.dm-developer-output-text::-webkit-scrollbar-track {
+  box-shadow: none;
 }
 
 .sv-onboarding-warning {
@@ -1369,7 +1433,7 @@ body {
 
 .sv-onboarding-message {
   color: var(--color-text-muted);
-  margin: 0.25rem 0 0.55rem;
+  margin: 0.25rem 0 0.5rem;
 }
 
 .sv-onboarding-warning .sv-onboarding-message {
@@ -2142,31 +2206,42 @@ body {
 }
 
 .dm-dialog {
-  width: min(38rem, 100%);
-  max-height: min(44rem, calc(100vh - 2rem));
   display: flex;
   flex-direction: column;
+  width: min(28rem, 100%);
+  max-height: min(46rem, calc(100vh - 2rem));
   border: 1px solid var(--dm-card-border);
   border-radius: var(--dm-radius-card);
   background: var(--color-panel);
   box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.42);
 }
 
+.dm-dialog.is-wide {
+  width: min(40rem, 100%);
+}
+
 .dm-dialog-header,
 .dm-dialog-footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.9rem 1rem;
+  gap: 0.5rem;
 }
 
 .dm-dialog-header {
-  border-bottom: 1px solid var(--dm-card-border);
+  justify-content: space-between;
+  padding: 1rem 1rem 1rem 1.5rem;
 }
 
 .dm-dialog-footer {
+  justify-content: flex-end;
+  padding: 1rem 1.5rem;
   border-top: 1px solid var(--dm-card-border);
+}
+
+/* An action that is not about finishing the dialog keeps to the other side. */
+.dm-dialog-aside {
+  margin-right: auto;
 }
 
 .dm-dialog-footer-group {
@@ -2174,26 +2249,6 @@ body {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-}
-
-.dm-dialog-title {
-  margin: 0;
-  font-size: var(--dm-text-md);
-  font-weight: 600;
-}
-
-.dm-dialog-copy {
-  margin: 0;
-  color: var(--color-text);
-  font-size: var(--dm-text-base);
-  line-height: 1.45;
-}
-
-.dm-dialog-body {
-  display: grid;
-  gap: 0.9rem;
-  padding: 1rem;
-  overflow-y: auto;
 }
 
 .dm-delete-instance-dialog {
@@ -2265,6 +2320,36 @@ body {
 .dm-icon-option .material-symbols-outlined {
   color: var(--color-text);
   font-size: var(--dm-icon-lg);
+}
+
+.dm-dialog-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--dm-text-md);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.dm-dialog-copy {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--dm-text-base);
+  line-height: 1.45;
+}
+
+.dm-dialog-body {
+  display: grid;
+  flex: 0 1 auto;
+  gap: 1.25rem;
+  min-height: 0;
+  padding: 0.25rem calc(1.5rem - var(--dm-scrollbar-w)) 1.5rem 1.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 }
 
 .dm-instance-favicon {
@@ -2515,52 +2600,6 @@ body {
   font-size: var(--dm-text-sm);
 }
 
-.dm-advanced-body {
-  display: grid;
-  gap: 0.85rem;
-  padding-top: 0.85rem;
-}
-
-.dm-close-button,
-.dm-dialog-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0;
-  gap: 0;
-  border: 1px solid transparent;
-  border-radius: var(--dm-radius-max);
-  background: transparent;
-  color: var(--color-text);
-  opacity: 0.72;
-  cursor: pointer;
-  font-size: var(--dm-icon-xl);
-  line-height: 1;
-  transition: background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
-}
-
-.dm-close-button:hover:not(:disabled),
-.dm-dialog-close:hover:not(:disabled) {
-  opacity: 1;
-  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--dm-card-border));
-  background: color-mix(in srgb, var(--color-background-hover) 72%, transparent);
-  filter: none;
-  transform: none;
-}
-
-.dm-close-button .material-symbols-outlined {
-  font-size: var(--dm-icon-lg);
-  line-height: 1;
-}
-
-.dm-logs-actions .dm-close-button .material-symbols-outlined {
-  font-size: var(--dm-icon-lg);
-}
-
 .dm-clone-dialog {
   width: min(40rem, 100%);
 }
@@ -2689,6 +2728,99 @@ body {
   color: var(--color-text-muted);
   font-size: var(--dm-text-xs);
   line-height: 1.35;
+}
+
+.dm-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--dm-control-h);
+  border-radius: var(--dm-radius-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: var(--dm-text-base);
+  line-height: 1.4;
+  list-style: none;
+}
+
+.dm-advanced > summary > span {
+  min-width: 0;
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-xs);
+}
+
+/* One disclosure everywhere: the whole row opens it and a chevron ends it. The glyph
+   has 5px of air on each side, taken back here so it ends on the content edge. */
+.dm-advanced > summary::after,
+.dm-row-group > summary::after,
+.dm-runtime-details-summary::after {
+  content: "expand_more" / "";
+  flex: 0 0 auto;
+  margin: 0 -0.25rem 0 auto;
+  color: var(--dm-text-quiet);
+  font: 400 var(--dm-icon-lg) / 1 "Material Symbols Outlined";
+}
+
+.dm-advanced > summary:hover::after,
+.dm-row-group > summary:hover::after,
+.dm-runtime-details-summary:hover::after {
+  color: var(--color-text);
+}
+
+details[open].dm-advanced > summary::after,
+details[open].dm-row-group > summary::after,
+details[open] > .dm-runtime-details-summary::after {
+  content: "expand_less" / "";
+}
+
+.dm-advanced > summary::-webkit-details-marker,
+.dm-row-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dm-advanced > summary:focus-visible,
+.dm-row-group > summary:focus-visible,
+.dm-runtime-details-summary:focus-visible {
+  outline: 2px solid var(--dm-icon-blue);
+  outline-offset: 2px;
+}
+
+.dm-advanced-body {
+  display: grid;
+  gap: 1.25rem;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.dm-close-button,
+.dm-dialog-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--dm-control-h-sm);
+  height: var(--dm-control-h-sm);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--dm-radius-max);
+  background: transparent;
+  color: var(--dm-text-quiet);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dm-close-button:hover:not(:disabled),
+.dm-dialog-close:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--dm-fill-active);
+  color: var(--color-text);
+}
+
+.dm-close-button .material-symbols-outlined,
+.dm-dialog-close .material-symbols-outlined {
+  font-size: var(--dm-icon-lg);
+  line-height: 1;
 }
 
 .dm-logs-backdrop {
@@ -2849,7 +2981,7 @@ body {
 }
 
 .dm-runtime-gate {
-  width: min(34rem, 100%);
+  width: min(28rem, 100%);
 }
 
 .dm-runtime-gate:focus {
@@ -2861,7 +2993,7 @@ body {
 }
 
 .dm-operation-dialog {
-  width: min(34rem, 100%);
+  width: min(28rem, 100%);
 }
 
 .dm-dialog.dm-operation-dialog:focus,
@@ -2870,28 +3002,23 @@ body {
 }
 
 .dm-operation-dialog.has-setup-showcase {
-  width: min(38rem, 100%);
+  width: min(40rem, 100%);
 }
 
 .dm-operation-dialog.has-first-instance-setup {
-  width: min(38rem, 100%);
+  width: min(40rem, 100%);
 }
 
 .dm-operation-dialog > .dm-dialog-body:empty {
-  padding-bottom: 0;
+  display: none;
 }
 
 .dm-operation-dialog.has-setup-showcase .dm-dialog-body {
-  gap: 0.85rem;
+  gap: 1.25rem;
 }
 
 .dm-operation-dialog.has-setup-showcase .dm-setup-showcase {
   order: -1;
-  grid-template-columns: 1fr;
-}
-
-.dm-operation-dialog.has-first-instance-setup .dm-dialog-body {
-  gap: 0.85rem;
 }
 
 .dm-operation-dialog.has-first-instance-setup .dm-first-instance-setup {
@@ -2900,8 +3027,7 @@ body {
 
 .dm-setup-showcase {
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(16rem, 0.82fr);
-  align-items: center;
+  grid-template-columns: 1fr;
   gap: 1rem;
   min-width: 0;
 }
@@ -2928,22 +3054,24 @@ body {
 }
 
 .dm-setup-showcase-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1.5rem;
+  align-items: start;
   min-width: 0;
 }
 
 .dm-setup-showcase-title {
-  margin: 0;
+  margin: 0 0 0.25rem;
   color: var(--color-text);
-  font-size: var(--dm-text-md);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: 0;
+  font-size: var(--dm-text-base);
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .dm-setup-showcase-description {
+  grid-column: 1;
+  min-height: 2.9em;
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--dm-text-base);
@@ -2952,50 +3080,57 @@ body {
 
 .dm-setup-showcase-controls {
   display: flex;
+  grid-area: 1 / 2 / span 2;
   align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-  margin-top: 0.15rem;
+  gap: 0.5rem;
 }
 
 .dm-setup-showcase-arrow {
-  width: 1.9rem;
-  min-width: 1.9rem;
-  height: 1.9rem;
+  width: var(--dm-control-h-sm);
+  min-width: var(--dm-control-h-sm);
+  height: var(--dm-control-h-sm);
+  min-height: 0;
 }
 
 .dm-setup-showcase-dots {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  min-width: 0;
-  flex: 1 1 auto;
 }
 
+/* The dot is small, the place to click is not. */
 .dm-setup-showcase-dot {
-  width: 0.55rem;
-  height: 0.35rem;
+  position: relative;
+  width: 1rem;
+  height: 1.5rem;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--dm-radius-max) / 2);
-  background: color-mix(in srgb, var(--color-text-muted) 46%, transparent);
+  background: transparent;
   cursor: pointer;
-  transition: width 0.18s cubic-bezier(0.2, 0, 0, 1), background 0.18s ease, transform 0.18s ease;
 }
 
-.dm-setup-showcase-dot:hover {
-  transform: translateY(-1px);
-  background: color-mix(in srgb, var(--color-highlight) 74%, var(--color-text));
+.dm-setup-showcase-dot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--dm-brand-grey);
+  transform: translate(-50%, -50%);
 }
 
-.dm-setup-showcase-dot.active {
-  width: 1.35rem;
-  background: var(--color-highlight);
+.dm-setup-showcase-dot:hover::before {
+  background: var(--color-text);
+}
+
+.dm-setup-showcase-dot.active::before {
+  background: var(--dm-icon-blue);
 }
 
 .dm-first-instance-setup {
   display: grid;
-  gap: 0.85rem;
+  gap: 0.875rem;
   min-width: 0;
 }
 
@@ -3007,22 +3142,22 @@ body {
 .dm-first-instance-title {
   margin: 0;
   color: var(--color-text);
-  font-size: var(--dm-text-md);
-  font-weight: 650;
-  line-height: 1.2;
+  font-size: var(--dm-text-base);
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .dm-first-instance-description {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--dm-text-sm);
-  line-height: 1.4;
+  font-size: var(--dm-text-base);
+  line-height: 1.45;
 }
 
 .dm-first-instance-layout {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0.85rem;
+  gap: 0.875rem;
   align-items: start;
   min-width: 0;
 }
@@ -3132,28 +3267,6 @@ body {
   margin-top: 0.85rem;
 }
 
-.dm-operation-dialog > .dm-runtime-progress {
-  flex-shrink: 0;
-  margin: 0;
-  padding: 0.15rem 1rem 1rem;
-}
-
-.dm-operation-dialog .dm-runtime-progress .sv-progress-head {
-  align-items: center;
-  color: var(--color-text);
-  font-size: var(--dm-text-md);
-  margin-bottom: 0.6rem;
-}
-
-.dm-operation-phase {
-  font-weight: 600;
-  line-height: 1.35;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .dm-progress-meta {
   flex: 0 0 auto;
   max-width: 45%;
@@ -3166,8 +3279,37 @@ body {
   white-space: nowrap;
 }
 
-.dm-runtime-gate .dm-dialog-header {
-  align-items: flex-start;
+.dm-operation-dialog > .dm-runtime-progress {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.25rem 1.5rem 1.5rem;
+}
+
+.dm-operation-dialog .dm-runtime-progress .sv-progress-head {
+  margin-bottom: 0.5rem;
+}
+
+.dm-operation-phase {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-runtime-progress.is-stopped .sv-progress-track,
+.dm-runtime-progress.is-stopped .dm-progress-meta {
+  display: none;
+}
+
+.dm-runtime-progress.is-stopped .dm-operation-phase {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.dm-runtime-progress.is-stopped .sv-progress-head {
+  margin-bottom: 0;
 }
 
 .dm-runtime-gate .dm-dialog-body {
@@ -3175,62 +3317,35 @@ body {
 }
 
 .dm-runtime-gate-detail {
-  color: var(--color-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.45;
+  margin: 0;
+  color: var(--color-text-muted);
   font-size: var(--dm-text-base);
-  margin-bottom: 0.5rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .dm-runtime-progress {
-  margin: 0.45rem 0 0;
+  margin: 0;
 }
 
 .dm-runtime-progress .sv-progress-head {
-  margin-bottom: 0.25rem;
-}
-
-.dm-runtime-gate .dm-runtime-progress .sv-progress-head {
-  align-items: center;
-  color: var(--color-text);
-  font-size: var(--dm-text-base);
-  margin-bottom: 0.55rem;
-}
-
-.dm-runtime-gate .dm-runtime-progress .sv-progress-head span:first-child {
-  font-weight: 600;
-  line-height: 1.35;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dm-runtime-progress-meta {
-  color: var(--color-text-muted);
-  font-size: var(--dm-text-sm);
-  line-height: 1.35;
+  margin-bottom: 0.5rem;
 }
 
 .dm-runtime-details {
-  overflow: hidden;
-  border: 1px solid var(--dm-card-border);
-  border-radius: var(--dm-radius-max);
-  background: color-mix(in srgb, var(--dm-surface) 84%, var(--color-background) 16%);
+  margin: 0;
 }
 
 .dm-runtime-details-summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.75rem;
-  min-width: 0;
-  padding: 0.6rem 0.7rem;
+  min-height: var(--dm-control-h);
+  border-radius: var(--dm-radius-sm);
   color: var(--color-text);
   cursor: pointer;
-  font-size: var(--dm-text-sm);
-  font-weight: 600;
+  font-size: var(--dm-text-base);
   list-style: none;
 }
 
@@ -3238,54 +3353,36 @@ body {
   display: none;
 }
 
-.dm-runtime-details-summary::after {
-  content: "expand_more";
-  flex: 0 0 auto;
-  color: var(--color-text-muted);
-  font-family: "Material Symbols Outlined";
-  font-size: var(--dm-icon-md);
-  font-weight: normal;
-  line-height: 1;
-}
-
-.dm-runtime-details[open] .dm-runtime-details-summary::after {
-  content: "expand_less";
-}
-
 .dm-runtime-steps {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 1.1rem;
-  row-gap: 0.12rem;
-  padding: 0.1rem 0.7rem 0.7rem;
+  padding: 0.25rem 0 0;
 }
 
 .dm-runtime-step {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.75rem;
   min-width: 0;
-  padding: 0.35rem 0;
-  color: var(--color-text-muted);
-  font-size: var(--dm-text-xs);
+  min-height: 1.75rem;
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-base);
 }
 
 .dm-runtime-step-icon {
-  font-size: var(--dm-icon-sm);
+  font-size: var(--dm-icon-md);
   line-height: 1;
 }
 
 .dm-runtime-step-label {
   min-width: 0;
   overflow: hidden;
-  color: var(--color-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dm-runtime-step.is-done {
-  color: color-mix(in srgb, #7ddc8f 84%, var(--color-text-muted));
+  color: var(--color-text-muted);
 }
 
 .dm-runtime-step.is-done .dm-runtime-step-icon {
@@ -3294,16 +3391,16 @@ body {
 
 .dm-runtime-step.is-running,
 .dm-runtime-step.is-current {
-  color: color-mix(in srgb, var(--color-highlight) 84%, var(--color-text-muted));
+  color: var(--color-text);
 }
 
 .dm-runtime-step.is-running .dm-runtime-step-icon,
 .dm-runtime-step.is-current .dm-runtime-step-icon {
-  color: var(--color-highlight);
+  color: var(--dm-icon-blue);
 }
 
 .dm-runtime-step.is-failed {
-  color: color-mix(in srgb, var(--color-accent) 84%, var(--color-text-muted));
+  color: var(--color-text);
 }
 
 .dm-runtime-step.is-failed .dm-runtime-step-icon {
@@ -3317,11 +3414,10 @@ body {
 .dm-runtime-success {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
   width: fit-content;
   color: #7ddc8f;
   font-size: var(--dm-text-base);
-  font-weight: 600;
 }
 
 .dm-runtime-success-icon {
@@ -3331,43 +3427,217 @@ body {
 
 .dm-runtime-install-choice {
   display: grid;
-  gap: 0.75rem;
-  margin-top: 0.15rem;
+  gap: 1.25rem;
 }
 
 .dm-runtime-install-text {
   color: var(--color-text-muted);
-  font-size: var(--dm-text-sm);
+  font-size: var(--dm-text-base);
   line-height: 1.45;
 }
 
-.dm-runtime-remote-option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.75rem;
-  border: 1px solid var(--dm-card-border);
-  border-radius: var(--dm-radius-max);
-  background: color-mix(in srgb, var(--dm-surface) 76%, var(--color-background) 24%);
+.dm-runtime-gate-detail.is-failed {
+  color: var(--color-accent);
 }
 
-.dm-runtime-remote-copy {
+/*
+ * First run takes the whole window, like the Agent Zero welcome screen: the
+ * conversation on the left, the live symbol at page scale on the right.
+ */
+.dm-dialog-backdrop.is-onboarding {
+  --dm-onboarding-x: clamp(1.5rem, 8vw, 9rem);
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: hidden;
+  padding: 0;
+  background: var(--color-background);
+}
+
+.is-onboarding .dm-onboarding-symbol {
+  --dm-symbol-rest: #1c1c1c;
+  --dm-symbol-lit: var(--color-highlight);
+  position: absolute;
+  top: 50%;
+  right: clamp(1rem, 6vw, 8rem);
+  width: min(40vw, 78vh);
+  height: auto;
+  transform: translateY(-50%);
+}
+
+/* A fixed start keeps the wordmark and path still between steps. The 8px at each
+   side leave room for the focus ring of what touches the edge. */
+.is-onboarding .dm-dialog {
+  position: relative;
+  width: min(33rem, 100% - 2 * var(--dm-onboarding-x) + 1rem);
+  max-height: 100%;
+  margin: 0 calc(var(--dm-onboarding-x) - 0.5rem);
+  padding: clamp(1.5rem, 10vh, 8rem) 0.5rem 1.5rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.is-onboarding .dm-onboarding-wordmark {
+  flex: 0 0 auto;
+  margin: 0 0 2.5rem;
+}
+
+.is-onboarding .dm-dialog-header,
+.is-onboarding .dm-dialog-body,
+.is-onboarding .dm-dialog-footer {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 0;
+}
+
+/* The hero weight and size follow the Agent Zero welcome heading. */
+.is-onboarding .dm-dialog-title {
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+/* Only the body scrolls, so progress and actions stay in view. */
+.is-onboarding .dm-dialog-body {
+  flex: 0 1 auto;
+  gap: 1.25rem;
+  min-height: 0;
+  margin: 0.5rem -0.5rem 0;
+  padding: 0.5rem calc(0.5rem - var(--dm-scrollbar-w)) 0.5rem 0.5rem;
+  overflow-y: auto;
+}
+
+.dm-onboarding-lead,
+.is-onboarding .dm-runtime-gate-detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--dm-text-md);
+  line-height: 1.5;
+}
+
+.is-onboarding .dm-runtime-gate-detail.is-failed {
+  color: var(--color-accent);
+}
+
+.is-onboarding .dm-operation-dialog > .dm-runtime-progress {
+  padding: 1rem 0 0;
+}
+
+.is-onboarding .dm-setup-showcase-media-frame {
+  min-height: 0;
+  max-height: 30vh;
+}
+
+.is-onboarding .dm-dialog-footer {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.is-onboarding .dm-dialog-aside {
+  margin-right: 0;
+}
+
+.is-onboarding.is-entering .dm-dialog {
+  animation: dm-onboarding-in 0.24s ease-out;
+}
+
+@keyframes dm-onboarding-in {
+  from { opacity: 0; }
+}
+
+.dm-setup-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--dm-card-border);
+  border-radius: var(--dm-radius-card);
+  background: var(--dm-card-bg);
+  box-shadow: var(--dm-card-edge);
+  color: var(--color-text);
+  cursor: pointer;
+  font-family: "Rubik", Arial, Helvetica, sans-serif;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dm-setup-choice + .dm-setup-choice {
+  margin-top: -0.5rem;
+}
+
+.dm-setup-choice:hover:not(:disabled) {
+  border-color: var(--dm-border-hover);
+  background: #1c1c1c;
+}
+
+.dm-setup-choice:focus-visible {
+  outline: 2px solid var(--dm-icon-blue);
+  outline-offset: 2px;
+}
+
+.dm-setup-choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.dm-setup-choice-icon {
+  color: var(--dm-icon-blue);
+  font-size: 2rem;
+}
+
+.dm-setup-choice-copy {
+  display: grid;
+  gap: 0.25rem;
   min-width: 0;
 }
 
-.dm-runtime-remote-title {
-  color: var(--color-text);
-  font-size: var(--dm-text-base);
-  font-weight: 600;
-  line-height: 1.35;
+.dm-setup-choice-title {
+  font-size: var(--dm-text-md);
+  font-weight: 500;
 }
 
-.dm-runtime-remote-detail {
-  margin-top: 0.15rem;
+.dm-setup-choice-detail {
   color: var(--color-text-muted);
-  font-size: var(--dm-text-sm);
-  line-height: 1.35;
+  font-size: var(--dm-text-base);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.dm-setup-choice-arrow {
+  color: var(--color-text-muted);
+  font-size: var(--dm-icon-lg);
+}
+
+/* Three stations between a new computer and a first Instance. */
+.dm-setup-path {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.dm-setup-path-step {
+  padding-top: 0.5rem;
+  border-top: 2px solid rgba(255, 255, 255, 0.1);
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-xs);
+}
+
+.dm-setup-path-step.is-done {
+  border-top-color: var(--dm-icon-blue);
+}
+
+.dm-setup-path-step.is-current {
+  border-top-color: var(--color-text);
+  color: var(--color-text);
 }
 
 .dm-runtime-gate-secondary,
@@ -3375,6 +3645,11 @@ body {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.dm-runtime-gate-secondary:empty,
+.dm-runtime-gate-primary:empty {
+  display: none;
 }
 
 .dm-instance-tabs-host {
@@ -3394,10 +3669,6 @@ body {
 
   .dm-setup-showcase-media-frame {
     min-height: 10rem;
-  }
-
-  .dm-runtime-remote-option {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -3660,12 +3931,6 @@ body.dm-instance-home-active .dm-page {
 .dm-host-access-dialog {
   width: min(44rem, calc(100vw - 2rem));
   max-height: min(54rem, calc(100vh - 2rem));
-}
-
-#instanceAppearanceDialog,
-#hostAccessDialog,
-.dm-host-access-onboarding {
-  z-index: 4300;
 }
 
 .dm-host-access-kicker {
@@ -3990,6 +4255,36 @@ body.dm-instance-home-active .dm-page {
 
   .dm-instance-home-tab {
     min-width: 5.75rem;
+  }
+}
+
+/* Without room for page scale, the symbol sits beside the wordmark. */
+@media (max-width: 1080px) {
+  .is-onboarding .dm-onboarding-symbol {
+    --dm-symbol-rest: #2a2a2a;
+    top: clamp(1.5rem, 10vh, 8rem);
+    right: var(--dm-onboarding-x);
+    width: 2.5rem;
+    transform: none;
+  }
+
+  .is-onboarding .dm-dialog {
+    width: calc(100% - 2 * var(--dm-onboarding-x));
+  }
+}
+
+@media (max-height: 640px) {
+  .is-onboarding .dm-onboarding-symbol {
+    top: 1.25rem;
+  }
+
+  .is-onboarding .dm-dialog {
+    padding: 1.25rem 0;
+  }
+
+  .is-onboarding .dm-onboarding-wordmark,
+  .dm-setup-path {
+    margin-bottom: 1.25rem;
   }
 }
 

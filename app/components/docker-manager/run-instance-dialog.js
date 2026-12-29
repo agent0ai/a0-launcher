@@ -1,3 +1,5 @@
+import { updateLiveSymbol } from "./live-symbol.js";
+import { mountSetupPage, syncSetupPath } from "./setup-page.js";
 import {
   ADVANCED_INSTANCE_MODEL_SLOTS,
   PRIMARY_INSTANCE_MODEL_SLOTS,
@@ -543,6 +545,11 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
     }
   });
 
+  const panel = dialog.querySelector(".dm-dialog");
+  if (panel && state?.onboarding === "local") {
+    updateLiveSymbol(mountSetupPage(dialog, panel), { awake: true });
+    syncSetupPath(dialog, 1);
+  }
   document.body.appendChild(dialog);
   window.setTimeout(() => nameInput?.focus(), 0);
   return true;

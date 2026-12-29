@@ -4,8 +4,8 @@ const SHOWCASE_ASSET_BASE = "assets/setup-showcase";
 const SETUP_SHOWCASE_SLIDES = Object.freeze([
   Object.freeze({
     id: "ui-first",
-    title: "Manage Everything Through UI",
-    description: "Configure models, plugins, and runtime behavior from Agent Zero's interface instead of editing JSON or YAML by hand.",
+    title: "Everything has a screen",
+    description: "Set up models, plugins, and behavior in Agent Zero itself, without editing JSON or YAML.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/everything-is-ui.png`,
     mediaLabel: "Agent Zero model settings configured through the UI."
@@ -13,23 +13,23 @@ const SETUP_SHOWCASE_SLIDES = Object.freeze([
   Object.freeze({
     id: "plugin-hub",
     title: "Plugin Hub",
-    description: "Browse 100+ community plugins, then scan them for security risks before they become part of your workspace.",
+    description: "Browse 100+ community plugins and scan them for security risks before you install one.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/plugin-hub-view.png`,
     mediaLabel: "Agent Zero Plugin Hub with community plugins and categories."
   }),
   Object.freeze({
     id: "dox",
-    title: "DOX Keeps Project Context Close",
-    description: "Initialize AGENTS.md guidance so agents follow local rules, edit precisely, and keep the documentation current as the project changes.",
+    title: "DOX keeps project rules close",
+    description: "AGENTS.md files tell agents the rules of each folder, and agents keep them current as the project changes.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/dox.png`,
     mediaLabel: "DOX self-documenting AGENTS.md project context artwork."
   }),
   Object.freeze({
     id: "create-plugin",
-    title: "Create Your Own Plugin",
-    description: "Use the built-in a0-create-plugin skill to scaffold Agent Zero plugins with the right files, hooks, and conventions.",
+    title: "Create your own plugin",
+    description: "The built-in a0-create-plugin skill sets up the right files and hooks for you.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/a0-create-plugin-skill.png`,
     mediaLabel: "Agent Zero skill list showing the a0-create-plugin skill."
@@ -37,15 +37,15 @@ const SETUP_SHOWCASE_SLIDES = Object.freeze([
   Object.freeze({
     id: "time-travel",
     title: "Time Travel",
-    description: "Experiment freely with Git-backed rollback handled by Agent Zero. Inspect a snapshot, travel back, and keep working.",
+    description: "Agent Zero takes Git-backed snapshots. Inspect one, go back to it, and keep working.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/timetravel.png`,
     mediaLabel: "Agent Zero Time Travel interface with snapshots and diffs."
   }),
   Object.freeze({
     id: "host-access",
-    title: "Your Browser and Computer",
-    description: "Launcher Host access can connect local files, your browser, and Computer Use when you enable it for an Instance.",
+    title: "Your browser and computer",
+    description: "With Launcher Host access, an Instance can use local files, your browser, and your apps.",
     mediaType: "image",
     media: `${SHOWCASE_ASSET_BASE}/computer-use-poster.png`,
     mediaLabel: "Launcher Host access connected to the user's browser and computer."
