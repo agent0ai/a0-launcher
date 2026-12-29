@@ -362,59 +362,6 @@ test('probeHttpFromContainer executes a bounded HTTP probe inside the container'
   assert.deepEqual(calls[1], ['start', { Detach: false, Tty: false }]);
 });
 
-test('postJsonWithCsrfFromContainer executes a bounded CSRF JSON post inside the container', async () => {
-  const docker = new DockerodeDocker({ imageRepo: 'agent0ai/agent-zero' });
-  const calls = [];
-  docker.docker = {
-    getContainer: (containerId) => {
-      assert.equal(containerId, 'source-id');
-      return {
-        exec: (options, callback) => {
-          calls.push(['exec', options.Cmd, options.AttachStdout, options.AttachStderr, options.Tty]);
-          callback(null, {
-            start: (startOptions, startCallback) => {
-              calls.push(['start', startOptions]);
-              startCallback(null, Readable.from([
-                '{"ok":true,"statusCode":200,"elapsedMs":33,"responseText":"{\\"message\\":\\"Message received.\\",\\"context\\":\\"ctx-1\\"}","responseJson":{"message":"Message received.","context":"ctx-1"},"error":""}\n'
-              ]));
-            },
-            inspect: async () => ({ ExitCode: 0 })
-          });
-        }
-      };
-    }
-  };
-
-  const result = await docker.postJsonWithCsrfFromContainer(
-    'source-id',
-    'http://a0-target/',
-    '/api/message_async',
-    { text: 'hello', context: '', message_id: 'msg-1' },
-    { csrfPath: '/api/csrf_token', origin: 'http://localhost', timeoutMs: 2500 }
-  );
-
-  assert.deepEqual(result, {
-    ok: true,
-    statusCode: 200,
-    elapsedMs: 33,
-    responseText: '{"message":"Message received.","context":"ctx-1"}',
-    responseJson: { message: 'Message received.', context: 'ctx-1' },
-    error: '',
-    exitCode: 0
-  });
-  assert.equal(calls[0][0], 'exec');
-  assert.equal(calls[0][1][0], '/bin/sh');
-  assert.equal(calls[0][1][1], '-lc');
-  assert.equal(calls[0][1][3], 'a0-json-post');
-  assert.equal(calls[0][1][4], 'http://a0-target/');
-  assert.equal(calls[0][1][5], '/api/message_async');
-  assert.equal(JSON.parse(Buffer.from(calls[0][1][6], 'base64').toString('utf8')).text, 'hello');
-  assert.equal(calls[0][1][7], '/api/csrf_token');
-  assert.equal(calls[0][1][8], 'http://localhost');
-  assert.equal(calls[0][1][9], '2500');
-  assert.deepEqual(calls[1], ['start', { Detach: false, Tty: false }]);
-});
-
 test('sendA2aMessageFromContainer executes a bounded A2A JSON-RPC message inside the container', async () => {
   const docker = new DockerodeDocker({ imageRepo: 'agent0ai/agent-zero' });
   const calls = [];
@@ -823,9 +770,25 @@ test('connectContainerToNetwork sends aliases through EndpointConfig', async () 
   assert.deepEqual(calls, [
     ['a0-launcher-topology', {
       Container: 'abcdef',
-      EndpointConfig: { Aliases: ['a0-abcdef'] }
+      EndpointConfig: { GwPriority: -1, Aliases: ['a0-abcdef'] }
     }]
   ]);
+});
+
+test('connectContainerToNetwork reads the aliases of an attached container from the container', async () => {
+  const docker = new DockerodeDocker({ imageRepo: 'agent0ai/agent-zero' });
+  docker.docker = {
+    getNetwork: () => ({
+      inspect: async () => ({ Id: 'network-id', Name: 'a0-launcher-topology', Containers: { abcdef: { Name: 'agent-zero' } } }),
+      connect: async () => { throw new Error('should not connect'); }
+    }),
+    getContainer: () => ({
+      inspect: async () => ({ NetworkSettings: { Networks: { 'a0-launcher-topology': { NetworkID: 'network-id', Aliases: ['a0-abcdef'] } } } })
+    })
+  };
+  const connect = (alias) => docker.connectContainerToNetwork('a0-launcher-topology', 'abcdef', { aliases: [alias] });
+  assert.equal((await connect('a0-abcdef')).alreadyConnected, true);
+  await assert.rejects(connect('a0-other'), { code: 'NETWORK_ALIAS_CONFLICT' });
 });
 
 test('disconnectContainerFromNetwork is idempotent when the container is absent', async () => {

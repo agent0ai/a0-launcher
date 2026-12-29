@@ -613,6 +613,17 @@ export class DockerInterface {
   }
 
   /**
+   * Delete one skill directory under /a0/usr/skills inside a running container.
+   *
+   * @param {string} containerId
+   * @param {string} directoryPath
+   * @returns {Promise<{removed: boolean}>}
+   */
+  async removeContainerDirectory(_containerId, _directoryPath) {
+    throw new Error('DockerInterface.removeContainerDirectory is abstract');
+  }
+
+  /**
    * Probe an HTTP(S) URL from inside a container with a bounded request.
    * This is a narrow diagnostic primitive, not a generic command surface.
    *
@@ -624,24 +635,6 @@ export class DockerInterface {
    */
   async probeHttpFromContainer(_containerId, _url, _options = {}) {
     throw new Error('DockerInterface.probeHttpFromContainer is abstract');
-  }
-
-  /**
-   * POST bounded JSON from inside a container after obtaining a CSRF token.
-   * Intended for product-owned HTTP workflows, not renderer-driven generic fetch.
-   *
-   * @param {string} containerId
-   * @param {string} baseUrl
-   * @param {string} path
-   * @param {Object} payload
-   * @param {Object=} options
-   * @param {string=} options.csrfPath
-   * @param {string=} options.origin
-   * @param {number=} options.timeoutMs
-   * @returns {Promise<{ok: boolean, statusCode: number|null, elapsedMs: number|null, responseText: string, responseJson: Object|null, error: string, exitCode: number|null}>}
-   */
-  async postJsonWithCsrfFromContainer(_containerId, _baseUrl, _path, _payload, _options = {}) {
-    throw new Error('DockerInterface.postJsonWithCsrfFromContainer is abstract');
   }
 
   /**
