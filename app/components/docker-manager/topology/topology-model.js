@@ -1,15 +1,6 @@
-const NODE_TONES = {
-  blue: { fg: "#7dd3fc", bg: "#12384a", border: "#38bdf8" },
-  green: { fg: "#86efac", bg: "#173d27", border: "#4ade80" },
-  rose: { fg: "#f9a8d4", bg: "#4a1830", border: "#f472b6" },
-  amber: { fg: "#fcd34d", bg: "#493414", border: "#fbbf24" },
-  violet: { fg: "#c4b5fd", bg: "#31204c", border: "#a78bfa" },
-  cyan: { fg: "#67e8f9", bg: "#173f45", border: "#22d3ee" },
-  coral: { fg: "#fda4af", bg: "#4b1d25", border: "#fb7185" },
-  local: { fg: "#93c5fd", bg: "#172b45", border: "#60a5fa" },
-  remote: { fg: "#d8b4fe", bg: "#312047", border: "#c084fc" },
-  missing: { fg: "#9ca3af", bg: "#20242b", border: "#6b7280" }
-};
+import { remoteInstanceVisualSeed, toneForSeed } from "../card-visuals.js";
+
+const MISSING_TONE = { fg: "#9ca3af", border: "#6b7280" };
 
 function topologyState(state = {}) {
   const topology = state?.topology && typeof state.topology === "object" ? state.topology : {};
@@ -21,11 +12,12 @@ function topologyState(state = {}) {
   };
 }
 
+// A node wears the colour of its Instance card.
 function nodeTone(node = {}) {
-  if (node.missing || node.available === false) return NODE_TONES.missing;
-  const color = typeof node.instanceColor === "string" ? node.instanceColor : "";
-  if (NODE_TONES[color]) return NODE_TONES[color];
-  return node.kind === "remote" ? NODE_TONES.remote : NODE_TONES.local;
+  if (node.missing || node.available === false) return MISSING_TONE;
+  const seed = node.kind === "remote" ? remoteInstanceVisualSeed({ url: node.url, name: node.label }) : node.containerId || node.label;
+  const { fg } = toneForSeed(seed, node.instanceColor || "");
+  return { fg, border: fg };
 }
 
 function shortNodeKind(node = {}) {
@@ -76,7 +68,6 @@ function graphElementsFromState(state = {}) {
         role: node.role || "peer",
         kind: shortNodeKind(node),
         fg: tone.fg,
-        bg: tone.bg,
         border: tone.border,
         missing: node.missing === true || node.available === false
       },
@@ -110,11 +101,18 @@ function graphElementsFromState(state = {}) {
   return elements;
 }
 
-function allNodesHavePositions(topology = {}) {
-  const nodes = Array.isArray(topology.nodes) ? topology.nodes : [];
-  return nodes.length > 0 && nodes.every((node) =>
-    Number.isFinite(Number(node?.position?.x)) && Number.isFinite(Number(node?.position?.y))
-  );
+// Nodes nobody has placed yet line up in rows of three below the ones that are.
+function placeNodes(elements = []) {
+  const placed = elements.filter((element) => element.position);
+  const top = placed.length ? Math.max(...placed.map((element) => element.position.y)) + 140 : 0;
+  const left = placed.length ? Math.min(...placed.map((element) => element.position.x)) : 0;
+  let index = 0;
+  return elements.map((element) => {
+    if (element.group !== "nodes" || element.position) return element;
+    const position = { x: left + (index % 3) * 200, y: top + Math.floor(index / 3) * 140 };
+    index += 1;
+    return { ...element, position };
+  });
 }
 
 function topologyStructureKey(topology = {}) {
@@ -145,17 +143,6 @@ function findTopologyNode(state = {}, nodeId = "") {
 
 function findTopologyEdge(state = {}, edgeId = "") {
   return topologyState(state).edges.find((edge) => edge?.id === edgeId) || null;
-}
-
-function installedRunnableVersions(state = {}) {
-  return (Array.isArray(state?.versions) ? state.versions : [])
-    .filter((version) => ["installed", "update_available"].includes(version?.availability))
-    .map((version) => ({
-      id: version.id,
-      label: version.displayVersion || version.id,
-      category: version.category || ""
-    }))
-    .filter((version) => version.id);
 }
 
 function activeTopologyNodeIdsFromTabs(state = {}) {
@@ -305,12 +292,11 @@ function activityEventsFromLogs(logs = {}, limit = 8) {
 export {
   activeTopologyNodeIdsFromTabs,
   activityEventsFromLogs,
-  allNodesHavePositions,
   edgeStatusLabel,
   findTopologyEdge,
   findTopologyNode,
   graphElementsFromState,
-  installedRunnableVersions,
+  placeNodes,
   topologyStructureKey,
   topologyState
 };

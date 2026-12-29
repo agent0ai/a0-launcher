@@ -1,14 +1,15 @@
 import { openAddRemoteInstanceDialog } from "../remote-instance-dialog.js";
 import { openCloneInstanceDialog } from "../clone-instance-dialog.js";
+import { openCreateLocalInstanceDialog } from "../run-instance-dialog.js";
+import { closeDialog, dialogCloseHtml, escapeHtml } from "../component-utils.js";
 import {
   activeTopologyNodeIdsFromTabs,
   activityEventsFromLogs,
-  allNodesHavePositions,
   edgeStatusLabel,
   findTopologyEdge,
   findTopologyNode,
   graphElementsFromState,
-  installedRunnableVersions,
+  placeNodes,
   topologyStructureKey,
   topologyState
 } from "./topology-model.js";
@@ -23,7 +24,6 @@ const statusEl = document.getElementById("dmTopologyStatus");
 const newNodeBtn = document.getElementById("dmTopologyNewNode");
 const linkBtn = document.getElementById("dmTopologyLink");
 const fitBtn = document.getElementById("dmTopologyFit");
-const refreshBtn = document.getElementById("dmTopologyRefresh");
 const ACTIVITY_REFRESH_MS = 2500;
 
 let cy = null;
@@ -32,7 +32,6 @@ let selectedNodeId = "";
 let selectedEdgeId = "";
 let linkSourceId = "";
 let saveTimer = 0;
-let hasRunInitialLayout = false;
 let renderedStructureKey = "";
 let bubbleSeq = 0;
 let activeBubbles = [];
@@ -52,15 +51,6 @@ const topologyMessageResults = new Map();
 const messageInFlightKeys = new Set();
 const positionOverrides = new Map();
 const activityCache = new Map();
-
-function escapeHtml(value) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function tabIsActive() {
   return root?.closest(".dm-tab-content")?.classList.contains("active") === true;
@@ -103,16 +93,11 @@ function rememberNodePositions(nodes = []) {
   }
 }
 
-function graphElementsWithPositionOverrides() {
-  return graphElementsFromState(currentState).map((element) => {
-    if (element?.group !== "nodes") return element;
-    const override = positionOverrides.get(element.data?.id || "");
+function placedGraphElements() {
+  return placeNodes(graphElementsFromState(currentState).map((element) => {
+    const override = positionOverrides.get(element.data.id);
     return override ? { ...element, position: { ...override } } : element;
-  });
-}
-
-function closeDialog(dialog) {
-  if (dialog?.parentNode) dialog.parentNode.removeChild(dialog);
+  }));
 }
 
 async function copyText(value, label = "Copied") {
@@ -486,13 +471,13 @@ function cytoscapeStyle() {
     {
       selector: "node",
       style: {
-        "background-color": "data(bg)",
+        "background-color": "#181818",
         "border-color": "data(border)",
         "border-width": 2,
         "color": "data(fg)",
         "font-family": "Rubik, Arial, Helvetica, sans-serif",
         "font-size": 12,
-        "font-weight": 600,
+        "font-weight": 500,
         "height": 74,
         "label": "data(label)",
         "shape": "round-rectangle",
@@ -500,7 +485,7 @@ function cytoscapeStyle() {
         "text-margin-y": -3,
         "text-max-width": 118,
         "text-valign": "center",
-        "text-wrap": "wrap",
+        "text-wrap": "ellipsis",
         "width": 132
       }
     },
@@ -636,25 +621,21 @@ function ensureGraph() {
   cy.on("mousemove", "node", (event) => showActivityPreview(event.target.id()));
   cy.on("mouseout", "node", (event) => hideActivityPreviewSoon(event.target.id()));
   cy.on("dragfree", "node", scheduleLayoutSave);
-  cy.on("pan zoom resize drag position layoutstop", () => {
+  cy.on("pan zoom resize drag position", () => {
     updateBubblePositions();
     updateActivityPreviewPosition();
   });
   return cy;
 }
 
-function runLayout(options = {}) {
+function fitGraph() {
   if (!cy) return;
-  const t = topology();
-  const layoutName = allNodesHavePositions(t) ? "preset" : "cose";
-  cy.layout({
-    name: layoutName,
-    animate: false,
-    fit: options.fit === true,
-    padding: 44,
-    nodeDimensionsIncludeLabels: true
-  }).run();
-  hasRunInitialLayout = true;
+  cy.resize();
+  cy.fit(undefined, 44);
+  if (cy.zoom() > 1) {
+    cy.zoom(1);
+    cy.center();
+  }
   updateBubblePositions();
   updateActivityPreviewPosition();
 }
@@ -662,15 +643,14 @@ function runLayout(options = {}) {
 function renderGraph() {
   const t = topology();
   renderStatus();
-  if (!ensureGraph()) {
+  if (!tabIsActive() || !ensureGraph()) {
     renderInspector();
     return;
   }
 
-  const elements = graphElementsWithPositionOverrides();
+  const elements = placedGraphElements();
   const structureKey = topologyStructureKey(t);
   const structureChanged = renderedStructureKey !== structureKey;
-  const shouldRunLayout = !hasRunInitialLayout || structureChanged;
   emptyEl?.classList.toggle("hidden", elements.some((item) => item.group === "nodes"));
 
   cy.batch(() => {
@@ -678,7 +658,7 @@ function renderGraph() {
     cy.add(elements);
   });
 
-  if (shouldRunLayout) runLayout({ fit: true });
+  if (structureChanged) fitGraph();
   else {
     updateBubblePositions();
     updateActivityPreviewPosition();
@@ -727,7 +707,7 @@ function openNewNodeDialog() {
     <div class="dm-dialog dm-topology-node-dialog" role="dialog" aria-modal="true" aria-labelledby="topologyNodeTitle">
       <div class="dm-dialog-header">
         <h2 id="topologyNodeTitle" class="dm-dialog-title">New topology node</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">&times;</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body dm-topology-choice-list">
         <button class="dm-topology-choice" type="button" data-choice="fresh">
@@ -754,7 +734,7 @@ function openNewNodeDialog() {
   });
   dialog.querySelector("[data-choice='fresh']")?.addEventListener("click", () => {
     closeDialog(dialog);
-    openFreshInstanceDialog();
+    openCreateLocalInstanceDialog(currentState);
   });
   dialog.querySelector("[data-choice='clone']")?.addEventListener("click", async () => {
     closeDialog(dialog);
@@ -779,66 +759,6 @@ function openNewNodeDialog() {
 
   document.body.appendChild(dialog);
   window.setTimeout(() => dialog.querySelector(".dm-topology-choice:not([disabled])")?.focus(), 0);
-}
-
-function openFreshInstanceDialog() {
-  const versions = installedRunnableVersions(currentState);
-  if (!versions.length) {
-    window.toastFrontendWarning?.("Install a version first.", "Agent Zero");
-    window.dispatchEvent(new CustomEvent("dm:navigate", {
-      detail: { tab: "installs", userInitiated: false, source: "topology-fresh-instance" }
-    }));
-    return;
-  }
-
-  const existing = document.getElementById("topologyFreshDialog");
-  if (existing) existing.remove();
-  const dialog = document.createElement("div");
-  dialog.id = "topologyFreshDialog";
-  dialog.className = "dm-dialog-backdrop";
-  dialog.innerHTML = `
-    <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="topologyFreshTitle">
-      <div class="dm-dialog-header">
-        <h2 id="topologyFreshTitle" class="dm-dialog-title">Fresh Instance</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">&times;</button>
-      </div>
-      <div class="dm-dialog-body">
-        <div class="dm-field">
-          <label for="topologyFreshVersion">Version</label>
-          <select id="topologyFreshVersion" class="dm-text-input">
-            ${versions.map((version) => `<option value="${escapeHtml(version.id)}">${escapeHtml(version.label)}</option>`).join("")}
-          </select>
-        </div>
-        <div class="dm-field">
-          <label for="topologyFreshName">Instance name</label>
-          <input id="topologyFreshName" class="dm-text-input" type="text" maxlength="80" autocomplete="off" placeholder="Agent Zero">
-        </div>
-      </div>
-      <div class="dm-dialog-footer">
-        <button class="button" type="button" data-dialog-close>Cancel</button>
-        <button class="button confirm" type="submit">Run Instance</button>
-      </div>
-    </form>
-  `;
-
-  const form = dialog.querySelector("form");
-  dialog.querySelectorAll("[data-dialog-close]").forEach((btn) => {
-    btn.addEventListener("click", () => closeDialog(dialog));
-  });
-  form?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const tag = dialog.querySelector("#topologyFreshVersion")?.value || "";
-    const instanceName = dialog.querySelector("#topologyFreshName")?.value || "";
-    closeDialog(dialog);
-    await actions().activateTag?.(tag, {
-      instanceName,
-      portMappings: "0:80",
-      dataLossAck: "proceed_without_backup"
-    });
-  });
-
-  document.body.appendChild(dialog);
-  window.setTimeout(() => dialog.querySelector("#topologyFreshVersion")?.focus(), 0);
 }
 
 function toggleLinkMode() {
@@ -1431,14 +1351,7 @@ async function handleInspectorAction(action) {
 function bindControls() {
   newNodeBtn?.addEventListener("click", openNewNodeDialog);
   linkBtn?.addEventListener("click", toggleLinkMode);
-  fitBtn?.addEventListener("click", () => {
-    if (!cy) return;
-    cy.resize();
-    cy.fit(undefined, 44);
-    updateBubblePositions();
-    updateActivityPreviewPosition();
-  });
-  refreshBtn?.addEventListener("click", () => actions().refresh?.());
+  fitBtn?.addEventListener("click", fitGraph);
   activityEl?.addEventListener("mouseenter", () => window.clearTimeout(activityCloseTimer));
   activityEl?.addEventListener("mouseleave", () => hideActivityPreviewSoon(activityNodeId));
   activityEl?.addEventListener("click", (event) => {

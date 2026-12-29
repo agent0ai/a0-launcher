@@ -6,7 +6,7 @@ import {
   activityEventsFromLogs,
   edgeStatusLabel,
   graphElementsFromState,
-  installedRunnableVersions,
+  placeNodes,
   topologyStructureKey,
   topologyState
 } from './topology-model.js';
@@ -62,15 +62,23 @@ test('edgeStatusLabel names connection states', () => {
   assert.equal(edgeStatusLabel({ mode: 'local_network' }), 'Ready');
 });
 
-test('topologyState and installedRunnableVersions normalize optional state', () => {
-  assert.deepEqual(topologyState({}).nodes, []);
-  assert.deepEqual(installedRunnableVersions({
-    versions: [
-      { id: 'latest', displayVersion: 'Latest', availability: 'installed' },
-      { id: 'v1', displayVersion: '1.0', availability: 'available' },
-      { id: 'custom', displayVersion: 'custom', availability: 'update_available' }
-    ]
-  }).map((version) => version.id), ['latest', 'custom']);
+test('nodes wear the colour of their Instance card', () => {
+  const [custom, missing] = graphElementsFromState({ topology: { nodes: [
+    { id: 'local:abcdef', kind: 'local', containerId: 'abcdef', instanceColor: '#ff8800' },
+    { id: 'local:beef', kind: 'local', missing: true, instanceColor: 'green' }
+  ] } });
+  assert.equal(custom.data.border, '#ff8800');
+  assert.equal(missing.data.border, '#6b7280');
+});
+
+test('unplaced nodes get a stable place below the arranged ones', () => {
+  const elements = [
+    { group: 'nodes', data: { id: 'a' }, position: { x: 50, y: 80 } },
+    { group: 'nodes', data: { id: 'b' } },
+    { group: 'nodes', data: { id: 'c' } },
+    { group: 'edges', data: { id: 'e' } }
+  ];
+  assert.deepEqual(placeNodes(elements).map((element) => element.position), [{ x: 50, y: 80 }, { x: 50, y: 220 }, { x: 250, y: 220 }, undefined]);
 });
 
 test('topologyStructureKey ignores layout and status-only refresh changes', () => {
