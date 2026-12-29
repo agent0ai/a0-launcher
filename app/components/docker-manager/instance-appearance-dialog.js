@@ -7,6 +7,7 @@ import {
   normalizedInstanceColorId,
   normalizedInstanceIconId
 } from "./card-visuals.js";
+import { dialogCloseHtml } from "./component-utils.js";
 
 function closeDialog(dialog) {
   dialog?.remove();
@@ -32,20 +33,23 @@ function openInstanceAppearanceDialog({ title, currentColor, currentIcon, favico
   dialog.className = "dm-dialog-backdrop";
   dialog.setAttribute("role", "presentation");
   dialog.innerHTML = `
-    <div class="dm-dialog dm-appearance-dialog" role="dialog" aria-modal="true" aria-labelledby="instanceAppearanceTitle">
+    <div class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="instanceAppearanceTitle">
       <div class="dm-dialog-header">
         <h2 id="instanceAppearanceTitle" class="dm-dialog-title"></h2>
-        <button class="button dm-dialog-close" type="button" data-close aria-label="Close">×</button>
+        ${dialogCloseHtml("data-close")}
       </div>
-      <div class="dm-dialog-body dm-appearance-body">
-        <section class="dm-appearance-section" aria-labelledby="instanceIconLabel">
-          <div id="instanceIconLabel" class="dm-field-label">Icon</div>
-          <div class="dm-icon-options"></div>
-          <div class="dm-icon-upload-error" role="alert" hidden></div>
-        </section>
-        <section class="dm-appearance-section" aria-labelledby="instanceColourLabel">
+      <div class="dm-dialog-body">
+        <section class="dm-field" aria-labelledby="instanceColourLabel">
           <div id="instanceColourLabel" class="dm-field-label">Colour</div>
-          <div class="dm-color-swatches"></div>
+          <div class="dm-picker dm-color-swatches"></div>
+        </section>
+        <section class="dm-field" aria-labelledby="instanceIconLabel">
+          <div class="dm-picker-head">
+            <div id="instanceIconLabel" class="dm-field-label">Icon</div>
+            <button class="dm-text-button" type="button" data-replace hidden>Replace image</button>
+          </div>
+          <div class="dm-picker dm-icon-options"></div>
+          <div class="dm-icon-upload-error" role="alert" hidden></div>
         </section>
       </div>
       <div class="dm-dialog-footer">
@@ -54,57 +58,34 @@ function openInstanceAppearanceDialog({ title, currentColor, currentIcon, favico
       </div>
     </div>`;
 
-  dialog.querySelector("#instanceAppearanceTitle").textContent = title || "Instance Colour/Icon";
+  dialog.querySelector("#instanceAppearanceTitle").textContent = title || "Colour and icon";
   const iconOptions = dialog.querySelector(".dm-icon-options");
+  const replaceButton = dialog.querySelector("[data-replace]");
   function renderIcons() {
-    iconOptions.replaceChildren();
-    const options = [
-      { id: "custom", label: customIcon ? "Uploaded image" : "Upload image" },
-      INSTANCE_ICON_OPTIONS[0],
-      ...INSTANCE_ICON_OPTIONS.slice(1)
-    ];
-    for (const option of options) {
+    replaceButton.hidden = !customIcon;
+    const options = [{ id: "custom", label: customIcon ? "Uploaded image" : "Upload image" }, ...INSTANCE_ICON_OPTIONS];
+    iconOptions.replaceChildren(...options.map((option) => {
       const button = document.createElement("button");
-      button.className = `dm-icon-option${option.id === icon ? " is-selected" : ""}`;
+      button.className = `dm-picker-tile dm-icon-option${option.id === icon ? " is-selected" : ""}`;
       button.type = "button";
       button.dataset.icon = option.id;
+      button.title = option.label;
       button.setAttribute("aria-label", option.label);
       button.setAttribute("aria-pressed", String(option.id === icon));
-      const label = document.createElement("span");
-      label.textContent = option.label;
       if (option.id === "custom" && !customIcon) {
-        button.dataset.upload = "";
         button.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">upload</span>';
-        button.append(label);
-      } else {
-        button.append(createInstanceIcon({ icon: option.id === "custom" ? customIcon : option.id, favicon }), label);
-        button.addEventListener("click", () => {
-          icon = option.id;
-          setSelected(iconOptions, ".dm-icon-option", icon, "icon");
-        });
+        button.addEventListener("click", () => uploadImage(button));
+        return button;
       }
-      if (option.id === "custom" && customIcon) {
-        const upload = document.createElement("div");
-        upload.className = "dm-upload-icon";
-        const replace = document.createElement("button");
-        replace.type = "button";
-        replace.className = "dm-icon-replace";
-        replace.dataset.upload = "";
-        replace.title = "Replace uploaded image";
-        replace.setAttribute("aria-label", replace.title);
-        replace.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">edit</span>';
-        upload.append(button, replace);
-        iconOptions.appendChild(upload);
-      } else {
-        iconOptions.appendChild(button);
-      }
-    }
+      button.append(createInstanceIcon({ icon: option.id === "custom" ? customIcon : option.id, favicon }));
+      button.addEventListener("click", () => {
+        icon = option.id;
+        setSelected(iconOptions, ".dm-icon-option", icon, "icon");
+      });
+      return button;
+    }));
   }
-  renderIcons();
-
-  iconOptions.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-upload]");
-    if (!button) return;
+  async function uploadImage(button) {
     const save = dialog.querySelector("[data-save]");
     const error = dialog.querySelector(".dm-icon-upload-error");
     button.disabled = save.disabled = true;
@@ -132,47 +113,22 @@ function openInstanceAppearanceDialog({ title, currentColor, currentIcon, favico
     } finally {
       button.disabled = save.disabled = false;
     }
-  });
+  }
+  replaceButton.addEventListener("click", () => uploadImage(replaceButton));
+  renderIcons();
 
   const colorOptions = dialog.querySelector(".dm-color-swatches");
-  const customColor = document.createElement("label");
-  customColor.className = `dm-color-swatch-option${color.startsWith("#") ? " is-selected" : ""}`;
-  const picker = document.createElement("input");
-  picker.type = "color";
-  picker.className = "dm-custom-color";
-  picker.setAttribute("aria-label", "Custom colour");
-  picker.value = instanceColorTone(color)?.fg || "#7dd3fc";
-  customColor.dataset.color = picker.value;
-  const customLabel = document.createElement("span");
-  customLabel.className = "dm-color-swatch-label";
-  customLabel.textContent = "Custom";
-  customColor.append(picker, customLabel);
-  const selectCustomColor = () => {
-    color = normalizedInstanceColorId(picker.value);
-    customColor.dataset.color = color;
-    setSelected(colorOptions, ".dm-color-swatch-option", color, "color");
-  };
-  picker.addEventListener("click", selectCustomColor);
-  picker.addEventListener("input", selectCustomColor);
-  colorOptions.appendChild(customColor);
   for (const option of INSTANCE_COLOR_OPTIONS) {
     const colorId = normalizedInstanceColorId(option.id);
     const button = document.createElement("button");
-    button.className = `dm-color-swatch-option${colorId === color ? " is-selected" : ""}`;
+    button.className = `dm-picker-tile dm-color-swatch-option${colorId === color ? " is-selected" : ""}${colorId ? "" : " is-auto"}`;
     button.type = "button";
     button.dataset.color = colorId;
+    button.title = option.label;
+    button.setAttribute("aria-label", option.label);
     button.setAttribute("aria-pressed", String(colorId === color));
-
-    const swatch = document.createElement("span");
-    swatch.className = `dm-color-swatch${colorId ? "" : " is-auto"}`;
-    swatch.style.setProperty("--dm-swatch-fg", option.fg);
-    swatch.style.setProperty("--dm-swatch-bg", option.bg);
-    swatch.style.setProperty("--dm-swatch-border", option.border);
-
-    const label = document.createElement("span");
-    label.className = "dm-color-swatch-label";
-    label.textContent = option.label;
-    button.append(swatch, label);
+    button.style.setProperty("--dm-swatch", option.fg);
+    if (!colorId) button.textContent = "Auto";
     button.addEventListener("click", () => {
       color = colorId;
       setSelected(colorOptions, ".dm-color-swatch-option", color, "color");
@@ -180,13 +136,32 @@ function openInstanceAppearanceDialog({ title, currentColor, currentIcon, favico
     colorOptions.appendChild(button);
   }
 
+  const customColor = document.createElement("label");
+  customColor.className = `dm-picker-tile dm-color-swatch-option${color.startsWith("#") ? " is-selected" : ""}`;
+  customColor.title = "Custom colour";
+  const picker = document.createElement("input");
+  picker.type = "color";
+  picker.setAttribute("aria-label", "Custom colour");
+  picker.value = color.startsWith("#") ? color : instanceColorTone(color)?.fg || "#7dd3fc";
+  customColor.dataset.color = picker.value;
+  customColor.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">colorize</span>';
+  customColor.prepend(picker);
+  const paintCustomColor = () => customColor.style.setProperty("--dm-swatch", color.startsWith("#") ? color : "transparent");
+  const selectCustomColor = () => {
+    color = normalizedInstanceColorId(picker.value);
+    customColor.dataset.color = color;
+    setSelected(colorOptions, ".dm-color-swatch-option", color, "color");
+    paintCustomColor();
+  };
+  picker.addEventListener("click", selectCustomColor);
+  picker.addEventListener("input", selectCustomColor);
+  paintCustomColor();
+  colorOptions.prepend(customColor);
+
   const close = () => closeDialog(dialog);
   dialog.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", close));
   dialog.addEventListener("mousedown", (event) => {
     if (event.target === dialog) close();
-  });
-  dialog.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") close();
   });
   dialog.querySelector("[data-save]").addEventListener("click", async (event) => {
     const button = event.currentTarget;
@@ -197,7 +172,7 @@ function openInstanceAppearanceDialog({ title, currentColor, currentIcon, favico
 
   window.dockerManagerActions?.hideInstanceTabView?.();
   document.body.appendChild(dialog);
-  window.setTimeout(() => dialog.querySelector(`.dm-icon-option[data-icon="${icon}"]`)?.focus(), 0);
+  window.setTimeout(() => dialog.querySelector(".dm-color-swatch-option.is-selected")?.focus(), 0);
 }
 
 export { openInstanceAppearanceDialog };

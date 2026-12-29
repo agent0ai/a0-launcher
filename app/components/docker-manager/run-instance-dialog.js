@@ -1,8 +1,7 @@
 import { updateLiveSymbol } from "./live-symbol.js";
 import { mountSetupPage, syncSetupPath } from "./setup-page.js";
 import {
-  ADVANCED_INSTANCE_MODEL_SLOTS,
-  PRIMARY_INSTANCE_MODEL_SLOTS,
+  INSTANCE_MODEL_SLOTS,
   bindInstanceDefaultProviderPlaceholderSync,
   buildInstanceEnvText,
   defaultInstanceName,
@@ -19,7 +18,7 @@ import {
   scopeFieldsHtml as hostAccessScopeFieldsHtml,
   switchLineHtml as hostAccessSwitchLineHtml
 } from "./host-access-dialog.js";
-import { closeDialog, escapeHtml } from "./component-utils.js";
+import { closeDialog, dialogCloseHtml, escapeHtml } from "./component-utils.js";
 import { progressPresentedAsToast } from "./progress-eta.js";
 import { compareReleaseTags, compareVisibleChannels, isVisibleChannelEntry, isTestingEntry, normalizeDate } from "./release-entries.js";
 
@@ -236,7 +235,7 @@ function channelPullOperationType(choice = null) {
   return isInstalledRunEntry(choice) ? "update" : "install";
 }
 
-function openRunInstanceDialog({ entry, state, versionChoices = null, includeVersionPicker = false, title = "Run instance", submitLabel = "Run", selectedTag = "" } = {}) {
+function openRunInstanceDialog({ entry, state, versionChoices = null, includeVersionPicker = false, title = "Run Instance", submitLabel = "Run", selectedTag = "" } = {}) {
   const existing = document.getElementById("activateInstanceDialog");
   if (existing) existing.remove();
 
@@ -274,10 +273,10 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
   ` : "";
 
   dialog.innerHTML = `
-    <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="activateInstanceTitle">
+    <form class="dm-dialog is-wide" role="dialog" aria-modal="true" aria-labelledby="activateInstanceTitle">
       <div class="dm-dialog-header">
         <h2 id="activateInstanceTitle" class="dm-dialog-title">${escapeHtml(title)}</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body dm-run-instance-body">
         <div class="dm-field">
@@ -286,29 +285,33 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
         </div>
         ${versionField}
         <div class="dm-field">
-          <div class="dm-field-label">Set Instance login <span class="dm-field-hint">(optional)</span></div>
           <div class="dm-inline-field-grid">
-            <input id="activateAuthLogin" class="dm-text-input" type="text" autocomplete="username" placeholder="Username" aria-label="Instance login username">
-            <input id="activateAuthPassword" class="dm-text-input" type="password" autocomplete="new-password" placeholder="Password" aria-label="Instance login password">
+            <div class="dm-field">
+              <label for="activateAuthLogin">Login username (optional)</label>
+              <input id="activateAuthLogin" class="dm-text-input" type="text" autocomplete="username">
+            </div>
+            <div class="dm-field">
+              <label for="activateAuthPassword">Login password (optional)</label>
+              <input id="activateAuthPassword" class="dm-text-input" type="password" autocomplete="new-password">
+            </div>
           </div>
-          <div class="dm-field-hint">Protect this Instance with a login, or set it up later in Agent Zero.</div>
           <label class="dm-checkbox-line">
             <input id="activateRememberCredentials" type="checkbox">
-            <span>Remember in Launcher for automatic sign-in</span>
+            <span>Sign in automatically from the Launcher</span>
           </label>
         </div>
         <div class="dm-field dm-host-access-setup">
           ${hostAccessSwitchLineHtml(
             "activateHostAccessConfigured",
             "Allow this Instance to use this computer",
-            "Access outside the container. Only while open in Launcher.",
+            "Only while open in Launcher.",
             hostAccessDefaults.configured && hostAccessDefaults.masterEnabled
           )}
           <div data-launcher-host-options>
             <div class="dm-field">
               <label for="activateHostAccessFolder">Local folder for files and commands</label>
               <div class="dm-host-folder-row">
-                <input id="activateHostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeAttribute(hostAccessDefaults.folder)}" placeholder="Choose a folder on this computer" data-host-config-control>
+                <input id="activateHostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeAttribute(hostAccessDefaults.folder)}" data-host-config-control>
                 <button class="button" type="button" data-host-folder data-host-config-control>Choose folder</button>
               </div>
               <div id="activateHostAccessFolderHint" class="dm-field-hint"></div>
@@ -317,26 +320,24 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
           </div>
         </div>
         <details class="dm-advanced">
-          <summary>Advanced <span class="dm-field-hint">Models, ports and storage</span></summary>
+          <summary>Advanced <span>Models, ports, and storage</span></summary>
           <div class="dm-advanced-body">
-            <div class="dm-field dm-model-defaults">
-              <div class="dm-field-label">Choose your models</div>
-              <div class="dm-model-grid">
-                ${instanceModelRowsHtml([...PRIMARY_INSTANCE_MODEL_SLOTS, ...ADVANCED_INSTANCE_MODEL_SLOTS], instanceDefaults, "activate")}
-              </div>
-              <div class="dm-field-hint">Optional; also saved as defaults for future Instances. Connect subscriptions in Agent Zero.</div>
+            <div class="dm-field">
+              <div class="dm-field-label">Models</div>
+              ${instanceModelRowsHtml(INSTANCE_MODEL_SLOTS, instanceDefaults, "activate")}
+              <div class="dm-field-hint">Optional, and kept as defaults for new Instances. Connect subscriptions in Agent Zero.</div>
             </div>
             <div class="dm-field">
               <label for="activatePortMappings">Port mapping</label>
-              <textarea id="activatePortMappings" class="dm-textarea" spellcheck="false"></textarea>
-              <div class="dm-field-hint">Use Docker-style host:container mappings. <strong>0:80</strong> lets Docker choose an open local host port for the Agent Zero UI.</div>
+              <textarea id="activatePortMappings" class="dm-textarea is-short" spellcheck="false"></textarea>
+              <div class="dm-field-hint">Written as host:container. 0:80 lets Docker choose a free port for the UI.</div>
             </div>
             <div class="dm-field">
               <label for="activateStorageMode">Workspace storage</label>
-              <select id="activateStorageMode" class="dm-text-input">
-                <option value="host_directory">Create folder named after Instance</option>
-                <option value="host_directory_exact">Choose custom folder</option>
-                <option value="named_volume">Named Docker volume</option>
+              <select id="activateStorageMode" class="dm-select">
+                <option value="host_directory">A folder named after the Instance</option>
+                <option value="host_directory_exact">Another folder</option>
+                <option value="named_volume">A Docker volume</option>
               </select>
             </div>
             <div id="activateStorageHostRootField" class="dm-field" hidden>
@@ -344,13 +345,13 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
               <input id="activateStorageHostRoot" class="dm-text-input" type="text" autocomplete="off" placeholder="~/agent-zero">
             </div>
             <div id="activateStorageVolumeNameField" class="dm-field" hidden>
-              <label for="activateStorageVolumeName">Volume name</label>
-              <input id="activateStorageVolumeName" class="dm-text-input" type="text" autocomplete="off" placeholder="optional exact Docker volume name">
+              <label for="activateStorageVolumeName">Volume name (optional)</label>
+              <input id="activateStorageVolumeName" class="dm-text-input" type="text" autocomplete="off">
             </div>
             <div class="dm-field">
               <label for="activateEnvVars">Environment variables</label>
               <textarea id="activateEnvVars" class="dm-textarea" spellcheck="false" placeholder="A0_SET__model_config__chat_model__provider=openrouter&#10;A0_SET__model_config__chat_model__name=openai/gpt-5.6-terra&#10;API_KEY_OPENROUTER=sk-..."></textarea>
-              <div class="dm-field-hint">Agent Zero supports <strong>A0_SET_&lt;setting_name&gt;=&lt;value&gt;</strong> for initial defaults. Saved settings still take precedence, and restart is required for changes.</div>
+              <div class="dm-field-hint">A0_SET_name=value sets a first value. Settings saved later win, and changes need a restart.</div>
             </div>
           </div>
         </details>
@@ -451,7 +452,7 @@ function openRunInstanceDialog({ entry, state, versionChoices = null, includeVer
     const needsDownload = isChannel && !isInstalledRunEntry(choice);
     if (channelPullField) channelPullField.classList.toggle("hidden", !isChannel || needsDownload);
     const submit = form?.querySelector('[type="submit"]');
-    if (submit) submit.textContent = needsDownload ? "Download & create" : submitLabel;
+    if (submit) submit.textContent = needsDownload ? "Download and create" : submitLabel;
     if (!isChannel) {
       lastChannelPullTag = "";
       return;

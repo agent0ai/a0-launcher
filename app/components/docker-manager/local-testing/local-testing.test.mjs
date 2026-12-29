@@ -16,6 +16,9 @@ globalThis.document = {
         setProperty: (name, value) => styles.set(name, String(value)),
         getPropertyValue: (name) => styles.get(name) || ''
       },
+      append(...children) {
+        this.children.push(...children);
+      },
       appendChild(child) {
         this.children.push(child);
         return child;
@@ -48,7 +51,8 @@ const {
   latestAvailableReleaseTag,
   remoteInstanceStatusModel,
   remoteCliMenuConfig,
-  instanceVisualBadge,
+  instanceVersionModel,
+  lastRanText,
   localCardsRenderKey,
   openCardMenu,
   storageOpenButtonLabel,
@@ -71,16 +75,16 @@ function fakeClassList(initial = []) {
   };
 }
 
-test('instance chips prefer health runtime identity over image provenance', () => {
-  assert.equal(
-    instanceVisualBadge({
+test('an Instance shows its health runtime identity before image provenance', () => {
+  assert.deepEqual(
+    instanceVersionModel({
       versionTag: 'ready',
       runtimeTag: 'v2.4',
       runtimeVersion: 'v2.4+18',
       runtimeBranch: 'ready',
       matchedReleaseTag: 'v2.0'
     }),
-    'ready · 2.4+18'
+    { version: '2.4+18', branch: 'ready' }
   );
 
   assert.equal(
@@ -103,7 +107,7 @@ test('custom Agent Zero images use health identity when available', () => {
     runtimeShortCommit: 'abcdef123456'
   };
 
-  assert.equal(instanceVisualBadge(instance), 'ready · 2.0+3');
+  assert.deepEqual(instanceVersionModel(instance), { version: '2.0+3', branch: 'ready' });
   assert.equal(dockerInstanceRuntimeSummary(instance), 'ready @ abcdef123456');
 });
 
@@ -114,40 +118,52 @@ test('custom images without Agent Zero health metadata retain image identity', (
     isBackendImage: false
   };
 
-  assert.equal(instanceVisualBadge(instance), 'dev');
+  assert.deepEqual(instanceVersionModel(instance), { version: 'my-runtime:dev', branch: '' });
   assert.equal(dockerInstanceRuntimeSummary(instance), 'my-runtime:dev');
 });
 
-test('channel instance chips show matched concrete release without channel text', () => {
-  assert.equal(
-    instanceVisualBadge({
+test('an Instance on a channel shows the concrete release without channel text', () => {
+  assert.deepEqual(
+    instanceVersionModel({
       versionTag: 'ready',
       runtimeBranch: 'ready',
       matchedReleaseTag: 'v1.20'
     }),
-    '1.20'
+    { version: '1.20', branch: '' }
   );
 
-  assert.equal(
-    instanceVisualBadge({
+  assert.deepEqual(
+    instanceVersionModel({
       versionTag: 'latest',
       runtimeBranch: 'ready',
       matchedReleaseTag: 'v1.20'
     }),
-    '1.20'
+    { version: '1.20', branch: '' }
   );
 });
 
-test('instance visual color stays stable when the badge changes', () => {
-  const first = createInstanceVisual('RFC', { badge: 'ready', seed: 'abc123' });
-  const next = createInstanceVisual('RFC', { badge: '2.0', seed: 'abc123' });
+test('an Instance keeps its colour while its name changes', () => {
+  const tone = (name, seed) => createInstanceVisual(name, { seed }).style.getPropertyValue('--dm-version-fg');
+  assert.equal(tone('RFC', 'abc123'), tone('Renamed', 'abc123'));
+});
 
-  assert.equal(
-    first.style.getPropertyValue('--dm-version-fg'),
-    next.style.getPropertyValue('--dm-version-fg')
-  );
-  assert.equal(first.children[1].textContent, 'ready');
-  assert.equal(next.children[1].textContent, '2.0');
+test('the card artwork carries the version, with its branch apart', () => {
+  const badge = (options) => createInstanceVisual('a0', options).children.find((child) => child.className === 'dm-card-version');
+  const full = badge({ version: '2.16', branch: 'main', source: 'main @ 1234567' });
+  assert.deepEqual([full.textContent, full.children[0].textContent, full.title], ['2.16', 'main', 'main @ 1234567']);
+  assert.equal(badge({ version: '2.16' }).children.length, 0);
+  assert.equal(badge({}), undefined);
+});
+
+test('a long address in the artwork breaks after a dot', () => {
+  const parts = createInstanceVisual('agent.example.com').children[0].children;
+  assert.deepEqual(parts.map((part) => part.tagName || part), ['agent.', 'WBR', 'example.', 'WBR', 'com']);
+});
+
+test('a stopped Instance says when it last ran, without Docker wording', () => {
+  assert.equal(lastRanText({ status: 'Exited (0) 3 weeks ago' }), 'Last ran 3 weeks ago');
+  assert.equal(lastRanText({ status: 'Exited (137) About an hour ago' }), 'Last ran about an hour ago');
+  assert.equal(lastRanText({ status: 'Created' }), '');
 });
 
 test('instance names share one visual size whatever their length', () => {
@@ -158,12 +174,12 @@ test('instance names share one visual size whatever their length', () => {
 });
 
 test('instances without a health version retain image provenance as fallback', () => {
-  assert.equal(
-    instanceVisualBadge({
+  assert.deepEqual(
+    instanceVersionModel({
       imageRef: 'agent0ai/agent-zero:v2.0',
       runtimeBranch: 'ready'
     }),
-    '2.0'
+    { version: '2.0', branch: '' }
   );
 
   assert.equal(
@@ -176,13 +192,13 @@ test('instances without a health version retain image provenance as fallback', (
   );
 });
 
-test('instance chips fall back to runtime branch without a concrete release', () => {
-  assert.equal(
-    instanceVisualBadge({
+test('an Instance falls back to its branch without a concrete release', () => {
+  assert.deepEqual(
+    instanceVersionModel({
       versionTag: 'latest',
       runtimeBranch: 'ready'
     }),
-    'ready'
+    { version: 'ready', branch: '' }
   );
 });
 
@@ -345,8 +361,7 @@ test('delete dialog storage model exposes folder choices and platform opener lab
       canOpenStorage: true,
       storageKind: 'folder',
       storageValue: '/home/ada/agent-zero/brave-ada',
-      keepLabel: 'Keep folder',
-      deleteStorageLabel: 'Delete folder',
+      deleteStorageLabel: 'Also delete its workspace folder',
       openLabel: 'Open in Finder'
     }
   );
@@ -367,8 +382,7 @@ test('delete dialog storage model handles Docker volumes without file-manager ac
       canOpenStorage: false,
       storageKind: 'volume',
       storageValue: 'a0-launcher-brave-ada-usr',
-      keepLabel: 'Keep volume',
-      deleteStorageLabel: 'Delete volume',
+      deleteStorageLabel: 'Also delete its storage volume',
       openLabel: 'Open folder'
     }
   );
@@ -423,13 +437,14 @@ test('empty Instances state opens local creation after first inventory', () => {
     emptyInstancesStateModel({ stateLoaded: false, loading: true, containers: [], remoteInstances: [] }),
     {
       kind: 'checking',
-      message: 'Checking Instances...'
+      message: 'Checking Instances…'
     }
   );
 
   assert.deepEqual(
     emptyInstancesStateModel({
       stateLoaded: true,
+      dockerAvailable: true,
       loading: false,
       containers: [],
       remoteInstances: [],
@@ -456,6 +471,7 @@ test('empty Instances state opens local creation after first inventory', () => {
   assert.equal(
     emptyInstancesStateModel({
       stateLoaded: true,
+      dockerAvailable: true,
       containers: [],
       remoteInstances: [],
       progress: { status: 'running' },
@@ -466,6 +482,7 @@ test('empty Instances state opens local creation after first inventory', () => {
   assert.equal(
     emptyInstancesStateModel({
       stateLoaded: true,
+      dockerAvailable: true,
       containers: [],
       remoteInstances: [],
       progress: { status: 'running', presentation: 'toast' },
@@ -473,6 +490,14 @@ test('empty Instances state opens local creation after first inventory', () => {
     }).disabled,
     false
   );
+
+  for (const [state, title, actionLabel] of [
+    ['not_provisioned', 'No Instances yet', 'Runtime Setup'],
+    ['engine_stopped', 'The local runtime is stopped', 'Start runtime']
+  ]) {
+    const model = emptyInstancesStateModel({ stateLoaded: true, containers: [], remoteInstances: [], runtime: { state } });
+    assert.deepEqual([model.kind, model.title, model.actionLabel], ['runtime_setup', title, actionLabel]);
+  }
 });
 
 test('toast progress does not change the Instance card render key', () => {

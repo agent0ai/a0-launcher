@@ -246,27 +246,22 @@ function providerApiKeyPlaceholder(slot, provider) {
 
 function instanceModelRowsHtml(slots, defaults = null, prefix = "activate") {
   const normalized = normalizeInstanceDefaults(defaults);
-  return slots.map((slot) => {
+  // One labelled column per field, so placeholders only have to be examples.
+  const head = `<div class="dm-model-row dm-model-head" aria-hidden="true"><span></span><span>Provider</span><span>Model</span><span>API key</span></div>`;
+  return head + slots.map((slot) => {
     const entry = normalized.models[slot.id] || {};
     const providerId = slotFieldId(prefix, slot.id, "Provider");
     const modelId = slotFieldId(prefix, slot.id, "Model");
     const apiKeyId = slotFieldId(prefix, slot.id, "ApiKey");
     const provider = entry.provider || slot.defaultProvider;
-    const model = entry.model || "";
-    const apiKey = entry.apiKey || "";
-    const apiKeyPlaceholder = providerApiKeyPlaceholder(slot, provider);
     return `
-      <div class="dm-model-section">
-        <div class="dm-model-label">${slot.label}</div>
-        <div class="dm-model-controls">
-          <div class="dm-model-row">
-            <select id="${providerId}" class="dm-select" aria-label="${slot.label} provider">
-              ${providerOptionsHtml(slot.providerOptions, provider)}
-            </select>
-            <input id="${modelId}" class="dm-text-input" type="text" autocomplete="off" aria-label="${slot.label} model" placeholder="${slot.modelPlaceholder}" value="${escapeAttribute(model)}">
-          </div>
-          <input id="${apiKeyId}" class="dm-text-input dm-model-api-key" type="password" autocomplete="off" aria-label="${slot.label} API key" placeholder="${escapeAttribute(apiKeyPlaceholder)}" value="${escapeAttribute(apiKey)}">
-        </div>
+      <div class="dm-model-row" role="group" aria-label="${slot.label} model">
+        <span class="dm-model-label">${slot.label}</span>
+        <select id="${providerId}" class="dm-select" aria-label="${slot.label} provider">
+          ${providerOptionsHtml(slot.providerOptions, provider)}
+        </select>
+        <input id="${modelId}" class="dm-text-input" type="text" autocomplete="off" aria-label="${slot.label} model" placeholder="${slot.modelPlaceholder}" value="${escapeAttribute(entry.model || "")}">
+        <input id="${apiKeyId}" class="dm-text-input" type="password" autocomplete="off" aria-label="${slot.label} API key" placeholder="${escapeAttribute(providerApiKeyPlaceholder(slot, provider))}" value="${escapeAttribute(entry.apiKey || "")}">
       </div>
     `;
   }).join("");

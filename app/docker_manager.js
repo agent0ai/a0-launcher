@@ -8,6 +8,7 @@ import { renderOperationDialog } from "./components/docker-manager/operation-mod
 import { progressMetaText } from "./components/docker-manager/progress-eta.js";
 import { openRuntimeSetup, renderRuntimeGate } from "./components/docker-manager/runtime-gate/runtime-gate.js";
 import { openHostAccessDialog } from "./components/docker-manager/host-access-dialog.js";
+import { bindDialogEscape } from "./components/docker-manager/component-utils.js";
 
 function isErrorResponse(obj) {
   return !!obj && typeof obj === "object" && typeof obj.message === "string";
@@ -54,7 +55,8 @@ function showToast(type, message, title = "", displayTime = 4, group = "") {
   icon.textContent = toastIcon(type);
 
   const content = document.createElement("div");
-  if (title) {
+  // The product's name on its own window says nothing; a real title does.
+  if (title && title !== "Agent Zero") {
     const titleEl = document.createElement("div");
     titleEl.className = "dm-toast-title";
     titleEl.textContent = title;
@@ -169,27 +171,22 @@ function showWorkspacePersistedDialog(progress = {}) {
   const title = document.createElement("h2");
   title.id = "workspacePersistedTitle";
   title.className = "dm-dialog-title";
-  title.textContent = "a0/usr data persisted";
+  title.textContent = "The workspace is persistent now";
   header.appendChild(title);
 
   const body = document.createElement("div");
   body.className = "dm-dialog-body";
   const summary = document.createElement("p");
   summary.className = "dm-dialog-copy";
-  summary.textContent = `Open ${replacement} and check that your ${mountTarget} files are present.`;
+  summary.textContent = `Open ${replacement} and check that your files in ${mountTarget} are there.`;
   const next = document.createElement("p");
   next.className = "dm-dialog-copy";
-  next.textContent = `When everything looks right, ${source} can be safely deleted.`;
-  const reminder = document.createElement("p");
-  reminder.className = "dm-field-hint";
-  reminder.textContent = "The old Instance was kept running so you can compare before deleting it.";
+  next.textContent = `Then you can delete ${source}. It was kept so you can compare.`;
   body.appendChild(summary);
   body.appendChild(next);
-  body.appendChild(reminder);
 
   const footer = document.createElement("div");
   footer.className = "dm-dialog-footer";
-  const spacer = document.createElement("span");
   const ok = document.createElement("button");
   ok.className = "button confirm";
   ok.type = "button";
@@ -202,7 +199,6 @@ function showWorkspacePersistedDialog(progress = {}) {
   };
   workspacePersistedDialogKeyHandler = keyHandler;
   ok.addEventListener("click", close);
-  footer.appendChild(spacer);
   footer.appendChild(ok);
 
   dialog.appendChild(header);
@@ -300,7 +296,7 @@ function backgroundProgressPhase(progress = {}) {
   if (status === "failed") return cleanDialogText(progress?.error, `${word} failed`);
   if (status === "completed") return `${word}ed`;
   if (status === "canceled") return cleanDialogText(progress?.error, "Canceled");
-  return cleanDialogText(progress?.phase || progress?.message || progress?.detail, "Working...");
+  return cleanDialogText(progress?.phase || progress?.message || progress?.detail, "Working…");
 }
 
 function backgroundProgressCanCancel(progress = {}) {
@@ -369,7 +365,7 @@ function createBackgroundProgressToast(opId) {
   progressActions.className = "dm-toast-progress-actions";
   progressActions.hidden = true;
   const cancel = document.createElement("button");
-  cancel.className = "button cancel dm-toast-progress-cancel";
+  cancel.className = "button dm-toast-progress-cancel";
   cancel.type = "button";
   cancel.hidden = true;
   cancel.disabled = true;
@@ -839,9 +835,9 @@ async function migrateLocalInstanceStorage(containerId, options = {}) {
   const api = window.dockerManagerAPI;
   if (!api || typeof api.migrateLocalInstanceStorage !== "function") return null;
   return runDockerOperation(
-    "Persist a0/usr data",
+    "Make workspace persistent",
     () => api.migrateLocalInstanceStorage(containerId, options),
-    "Persisting /a0/usr data."
+    "Making the workspace persistent."
   );
 }
 
@@ -2293,6 +2289,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initReturnRefresh();
   initResourceLinks();
   initInstanceTabBoundsObserver();
+  bindDialogEscape();
   if (typeof window.dockerManagerAPI?.getInstanceTabs === "function") {
     try {
       const tabsSnapshot = await window.dockerManagerAPI.getInstanceTabs();

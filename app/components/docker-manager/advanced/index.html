@@ -1,85 +1,47 @@
 <body>
   <section class="section sv-card dm-advanced-page">
-    <div class="sv-card-head sv-card-head-row">
-      <div>
-        <h2 class="section-title sv-section-heading">Advanced</h2>
-        <div id="advancedSubtitle" class="sv-subtitle">Developer tools and diagnostics</div>
-      </div>
+    <div class="sv-card-head">
+      <h2 class="section-title sv-section-heading">Advanced</h2>
     </div>
 
     <div class="dm-advanced-tabs" role="tablist" aria-label="Advanced tools">
-      <button id="advancedTabDeveloper" class="dm-advanced-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="advancedPanelDeveloper" data-advanced-tab="developer">
-        <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
-        <span>Developer</span>
-      </button>
-      <button id="advancedTabDiagnostics" class="dm-advanced-tab" type="button" role="tab" aria-selected="false" aria-controls="advancedPanelDiagnostics" data-advanced-tab="diagnostics">
-        <span class="material-symbols-outlined" aria-hidden="true">monitor_heart</span>
-        <span>Diagnostics</span>
-      </button>
-      <button id="advancedTabStorage" class="dm-advanced-tab" type="button" role="tab" aria-selected="false" aria-controls="advancedPanelStorage" data-advanced-tab="storage">
-        <span class="material-symbols-outlined" aria-hidden="true">database</span>
-        <span>Storage volumes</span>
-      </button>
+      <button id="advancedTabDeveloper" class="dm-advanced-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="advancedPanelDeveloper" data-advanced-tab="developer">Developer</button>
+      <button id="advancedTabDiagnostics" class="dm-advanced-tab" type="button" role="tab" aria-selected="false" aria-controls="advancedPanelDiagnostics" data-advanced-tab="diagnostics">Diagnostics</button>
+      <button id="advancedTabStorage" class="dm-advanced-tab" type="button" role="tab" aria-selected="false" aria-controls="advancedPanelStorage" data-advanced-tab="storage">Storage volumes</button>
     </div>
 
     <div class="dm-advanced-tab-panels">
       <section id="advancedPanelDeveloper" class="dm-advanced-tab-panel is-active" role="tabpanel" aria-labelledby="advancedTabDeveloper" data-advanced-panel="developer">
-        <div class="dm-advanced-panel-head">
-          <div class="dm-developer-project-heading">
-            <h3 id="developerModeTitle" class="dm-advanced-title">Docker workspace</h3>
-            <div id="developerProjectSummary" class="sv-subtitle">Open a project folder or create a Docker file</div>
-          </div>
-          <div class="dm-developer-toolbar">
-            <button id="openDeveloperProjectBtn" class="button confirm" type="button">
-              <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
-              <span>Open project</span>
-            </button>
+        <div id="developerProjectHead" class="dm-panel-head" hidden>
+          <h3 id="developerProjectName" class="dm-panel-title"></h3>
+        </div>
+
+        <div id="developerEmpty" class="dm-developer-empty">
+          <h3 class="dm-install-empty-title">No Docker project open</h3>
+          <p class="dm-install-empty-copy">Open a folder with a Dockerfile or Compose file, or start a new one.</p>
+          <div id="developerToolbar" class="dm-developer-toolbar">
+            <button id="openDeveloperFileBtn" class="button" type="button">Import file</button>
             <details class="dm-developer-new-file">
-              <summary class="button">
-                <span class="material-symbols-outlined" aria-hidden="true">note_add</span>
-                <span>New file</span>
-                <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-              </summary>
+              <summary class="button">New file<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>
               <div class="dm-developer-new-file-menu" role="menu">
-                <button id="newComposeBtn" class="dm-card-menu-item" type="button" role="menuitem">
-                  <span class="material-symbols-outlined" aria-hidden="true">description</span>
-                  <span>Compose file</span>
-                </button>
-                <button id="newDockerfileBtn" class="dm-card-menu-item" type="button" role="menuitem">
-                  <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
-                  <span>Dockerfile</span>
-                </button>
+                <button id="newComposeBtn" class="dm-card-menu-item" type="button" role="menuitem">Compose file</button>
+                <button id="newDockerfileBtn" class="dm-card-menu-item" type="button" role="menuitem">Dockerfile</button>
               </div>
             </details>
-            <button id="openDeveloperFileBtn" class="button" type="button">
-              <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
-              <span>Import file</span>
-            </button>
+            <button id="openDeveloperProjectBtn" class="button confirm" type="button">Open project</button>
           </div>
         </div>
 
-        <div class="dm-developer-workbench">
+        <div id="developerWorkbench" class="dm-developer-workbench" hidden>
           <div class="dm-developer-editor-panel">
             <div class="dm-developer-project-bar">
               <div id="developerFileTabs" class="dm-developer-file-tabs" role="tablist" aria-label="Docker project files"></div>
               <div class="dm-developer-file-actions">
-                <button id="saveDeveloperFileBtn" class="button" type="button" disabled>
-                  <span class="material-symbols-outlined" aria-hidden="true">save</span>
-                  <span>Save</span>
-                </button>
-                <button id="exportDeveloperFileBtn" class="button" type="button" disabled>
-                  <span class="material-symbols-outlined" aria-hidden="true">download</span>
-                  <span>Export</span>
-                </button>
+                <button id="saveDeveloperFileBtn" class="button" type="button" disabled>Save</button>
+                <button id="exportDeveloperFileBtn" class="button" type="button" disabled>Export</button>
               </div>
             </div>
-
             <div class="dm-developer-editor-shell">
-              <div id="developerEditorEmpty" class="dm-developer-editor-empty">
-                <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
-                <strong>No Docker project open</strong>
-                <span>Open a folder, import a file, or create a Compose file or Dockerfile.</span>
-              </div>
               <div id="developerEditor" class="dm-developer-editor" aria-label="Docker project editor"></div>
             </div>
           </div>
@@ -90,112 +52,70 @@
               <input id="developerImageTagInput" class="dm-text-input" type="text" autocomplete="off" value="a0-developer:latest">
             </div>
             <div class="dm-developer-action-buttons">
-              <button id="validateDeveloperProjectBtn" class="button" type="button" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-                <span>Validate</span>
-              </button>
-              <button id="buildDeveloperProjectBtn" class="button" type="button" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">build</span>
-                <span>Build</span>
-              </button>
-              <button id="upDeveloperProjectBtn" class="button confirm" type="button" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                <span>Start</span>
-              </button>
-              <button id="stopDeveloperProjectBtn" class="button" type="button" title="Stop project containers without removing them" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">stop</span>
-                <span>Stop</span>
-              </button>
-              <button id="logsDeveloperProjectBtn" class="button" type="button" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">subject</span>
-                <span>Logs</span>
-              </button>
-              <button id="downDeveloperProjectBtn" class="button cancel" type="button" title="Remove project containers and networks; keep storage volumes" disabled>
-                <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
-                <span>Take down</span>
-              </button>
+              <button id="validateDeveloperProjectBtn" class="button" type="button" disabled>Validate</button>
+              <button id="logsDeveloperProjectBtn" class="button" type="button" disabled>Logs</button>
+              <button id="downDeveloperProjectBtn" class="button" type="button" title="Remove project containers and networks; keep storage volumes" disabled>Take down</button>
+              <button id="stopDeveloperProjectBtn" class="button" type="button" title="Stop project containers without removing them" disabled>Stop</button>
+              <button id="buildDeveloperProjectBtn" class="button" type="button" disabled>Build</button>
+              <button id="upDeveloperProjectBtn" class="button confirm" type="button" disabled>Start</button>
             </div>
-            <div id="developerActionContext" class="sv-subtitle dm-developer-context">Project root is the build context</div>
+            <p class="dm-field-hint">Files run with the selected runtime's permissions. Review imported ones first.</p>
           </div>
 
           <div class="dm-developer-output">
-            <div class="dm-developer-output-head">
-              <h4 class="dm-advanced-title">Output</h4>
-            </div>
-            <pre id="developerOutputText" class="dm-developer-output-text" aria-live="polite">Open or create a project to begin.</pre>
+            <h4 class="dm-group-title">Output</h4>
+            <pre id="developerOutputText" class="dm-developer-output-text" aria-live="polite"></pre>
           </div>
         </div>
 
-        <div class="dm-developer-trust-note">
-          <span class="material-symbols-outlined" aria-hidden="true">shield</span>
-          <span>Dockerfiles and Compose files execute with the selected runtime's permissions. Review imported files before running them.</span>
-        </div>
-
-        <details class="dm-quick-run">
-          <summary>Quick run image</summary>
-          <div class="dm-quick-run-body">
-            <div class="dm-advanced-form">
-              <div class="dm-field">
-                <label for="advancedImageInput">Image</label>
-                <input id="advancedImageInput" class="dm-text-input" type="text" autocomplete="off" placeholder="agent0ai/agent-zero">
-              </div>
-              <div class="dm-field">
-                <label for="advancedTagInput">Tag</label>
-                <input id="advancedTagInput" class="dm-text-input" type="text" autocomplete="off" placeholder="latest">
-              </div>
-              <div class="dm-field">
-                <label for="advancedInstanceNameInput">Instance name</label>
-                <input id="advancedInstanceNameInput" class="dm-text-input" type="text" maxlength="64" autocomplete="off" placeholder="brave-ada">
-              </div>
-              <div class="dm-field">
-                <label for="advancedPortsInput">Ports</label>
-                <input id="advancedPortsInput" class="dm-text-input" type="text" autocomplete="off" placeholder="0:80, 0:22">
-              </div>
+        <details class="dm-advanced dm-quick-run">
+          <summary>Run a single image</summary>
+          <div class="dm-advanced-form">
+            <div class="dm-field">
+              <label for="advancedImageInput">Image</label>
+              <input id="advancedImageInput" class="dm-text-input" type="text" autocomplete="off" placeholder="agent0ai/agent-zero">
+            </div>
+            <div class="dm-field">
+              <label for="advancedTagInput">Tag</label>
+              <input id="advancedTagInput" class="dm-text-input" type="text" autocomplete="off" placeholder="latest">
+            </div>
+            <div class="dm-field">
+              <label for="advancedInstanceNameInput">Instance name</label>
+              <input id="advancedInstanceNameInput" class="dm-text-input" type="text" maxlength="64" autocomplete="off" placeholder="brave-ada">
+            </div>
+            <div class="dm-field">
+              <label for="advancedPortsInput">Ports</label>
+              <input id="advancedPortsInput" class="dm-text-input" type="text" autocomplete="off" placeholder="0:80, 0:22">
+            </div>
+            <div class="dm-field">
+              <label for="advancedEnvInput">Environment variables</label>
+              <textarea id="advancedEnvInput" class="dm-textarea" spellcheck="false" placeholder="KEY=value"></textarea>
+            </div>
+            <div class="dm-field">
+              <label for="advancedMountsInput">Mounts</label>
+              <textarea id="advancedMountsInput" class="dm-textarea" spellcheck="false" placeholder="/host/path:/container/path:rw"></textarea>
+            </div>
+            <div class="dm-advanced-actions">
               <label class="dm-checkbox-line">
                 <input id="advancedPullToggle" type="checkbox" checked>
                 <span>Pull before run</span>
               </label>
-              <div class="dm-field">
-                <label for="advancedEnvInput">Environment variables</label>
-                <textarea id="advancedEnvInput" class="dm-textarea" spellcheck="false" placeholder="KEY=value"></textarea>
-              </div>
-              <div class="dm-field">
-                <label for="advancedMountsInput">Mounts</label>
-                <textarea id="advancedMountsInput" class="dm-textarea" spellcheck="false" placeholder="/host/path:/container/path:rw"></textarea>
-              </div>
-            </div>
-            <div class="dm-advanced-actions">
-              <button id="runCustomImageBtn" class="button confirm" type="button">
-                <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                <span>Run image</span>
-              </button>
+              <button id="runCustomImageBtn" class="button" type="button">Run image</button>
             </div>
           </div>
         </details>
       </section>
 
       <section id="advancedPanelDiagnostics" class="dm-advanced-tab-panel" role="tabpanel" aria-labelledby="advancedTabDiagnostics" data-advanced-panel="diagnostics" hidden>
-        <div class="dm-advanced-panel-head">
-          <div>
-            <h3 id="diagnosticsTitle" class="dm-advanced-title">Diagnostics</h3>
-            <div class="sv-subtitle">Docker runtime diagnostics</div>
-          </div>
-        </div>
         <div id="advancedDiagnostics" class="dm-diagnostics-report"></div>
       </section>
 
       <section id="advancedPanelStorage" class="dm-advanced-tab-panel" role="tabpanel" aria-labelledby="advancedTabStorage" data-advanced-panel="storage" hidden>
-        <div class="dm-advanced-panel-head">
-          <div>
-            <h3 id="advancedVolumesTitle" class="dm-advanced-title">Storage volumes</h3>
-            <div id="advancedVolumesSubtitle" class="sv-subtitle">Docker volumes</div>
-          </div>
-          <button id="advancedPruneVolumesBtn" class="button cancel" type="button">
-            <span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>
-            <span>Clear unused</span>
-          </button>
+        <div class="dm-panel-head">
+          <p class="dm-panel-copy">Docker keeps these after an Instance is deleted.</p>
+          <button id="advancedPruneVolumesBtn" class="button" type="button">Clear unused</button>
         </div>
-        <div id="advancedVolumesList" class="sv-list"></div>
+        <div id="advancedVolumesList" class="dm-volume-rows"></div>
       </section>
     </div>
   </section>

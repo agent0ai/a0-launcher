@@ -39,9 +39,9 @@ body {
   place-items: center;
   border-radius: 50%;
   background: var(--color-highlight);
-  color: var(--color-message-bg);
-  font-size: 0.82rem;
-  font-weight: 800;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 
 body[data-kind="error"] .a0-tag-mark,
@@ -56,8 +56,8 @@ body[data-kind="warning"] .a0-tag-mark {
 
 h1 {
   margin: 0 0 0.28rem;
-  font-size: 0.95rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 
 p {
@@ -136,8 +136,8 @@ p {
   min-width: 0;
   overflow: hidden;
   color: var(--color-text);
-  font-size: 0.92rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -394,19 +394,19 @@ p {
 
 .a0-tag-submit {
   border: 0;
-  background: #4248f1;
-  color: white;
+  background: var(--color-highlight);
+  color: #fff;
   transition: background-color 0.3s ease, transform 0.12s ease;
 }
 
 .a0-tag-submit:hover,
 .a0-tag-submit:focus-visible {
-  background: #353bc5;
+  background: #3263c6;
   filter: none;
 }
 
 .a0-tag-submit:active {
-  background: #2b309c;
+  background: #234a99;
   transform: translateY(1px) scale(0.98);
 }
 

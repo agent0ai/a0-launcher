@@ -113,14 +113,14 @@ test('scope binding keeps the permission summary current', () => {
   bindScopeDependency(root);
   controls.browser.checked = true;
   controls.browser.change();
-  assert.equal(summary.textContent, 'On: Read, Write, Code, Browser · Off: Computer Use');
+  assert.equal(summary.textContent, 'Allowed: read files, edit files, run commands, browser');
 
   bindHostAccessState(root, { configuredSelector: '#hostAccessConfigured' });
   assert.equal(scopes.disabled, true);
-  assert.equal(summary.textContent, 'Host access off');
+  assert.equal(summary.textContent, 'Off');
   configured.checked = true;
   configured.change();
-  assert.equal(summary.textContent, 'On: Read, Write, Code, Browser · Off: Computer Use');
+  assert.equal(summary.textContent, 'Allowed: read files, edit files, run commands, browser');
 });
 
 test('existing unconfigured Instances stay off while creation defaults provide a folder prefill', () => {
@@ -220,7 +220,7 @@ test('Host permissions use one collapsed native disclosure', () => {
     detailsContent: '<div data-folder>Folder</div>'
   });
   assert.match(html, /<details class="dm-advanced dm-host-access-permissions">/);
-  assert.match(html, /<summary>Host permissions <span data-host-scope-summary>On: Read, Write, Code · Off: Browser, Computer Use<\/span><\/summary>/);
+  assert.match(html, /<summary>Host permissions <span data-host-scope-summary>Allowed: read files, edit files, run commands<\/span><\/summary>/);
   assert.match(html, /<label data-master>[\s\S]*<fieldset[\s\S]*<div data-folder>Folder<\/div>\s*<\/details>/);
   assert.equal(html.match(/dm-host-access-toggler/g)?.length, 5);
   assert.doesNotMatch(html, /<details[^>]* open/);
@@ -245,7 +245,7 @@ test('Host access keeps its master switch inside Host permissions', async () => 
   const source = await readFile(new URL('./host-access-dialog.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /hostAccessMaster|Host access active/);
   assert.doesNotMatch(source, /Allow this Instance to use this computer/);
-  assert.match(source, /masterContent: switchLineHtml\(\s*"hostAccessConfigured",\s*"All permissions",\s*"Master switch"/);
+  assert.match(source, /masterContent: switchLineHtml\(\s*"hostAccessConfigured",\s*"All permissions"/);
   assert.match(source, /configured: enabled,\s+masterEnabled: enabled/);
 });
 
@@ -266,8 +266,8 @@ test('Host capability statuses are human labels and arm only when actionable', (
   assert.equal(computerUseNeedsArm('approval_required'), true);
   assert.equal(computerUseNeedsArm('unsupported'), false);
   assert.equal(capabilityReadinessLabel(false, { status: 'ready' }), 'Not allowed');
-  assert.equal(capabilityReadinessLabel(true, { status: 'ready' }), 'Allowed · Ready');
-  assert.equal(capabilityReadinessLabel(true, { status: 'disabled' }), 'Allowed · Setup needed');
+  assert.equal(capabilityReadinessLabel(true, { status: 'ready' }), 'Ready');
+  assert.equal(capabilityReadinessLabel(true, { status: 'disabled' }), 'Setup needed');
 });
 
 test('Computer Use readiness stays separate from the saved permission choice', () => {
@@ -311,15 +311,15 @@ test('Computer Use readiness stays separate from the saved permission choice', (
   });
 
   assert.equal(setupNeeded.allowed, true);
-  assert.equal(setupNeeded.label, 'Allowed · Setup needed');
+  assert.equal(setupNeeded.label, 'Setup needed');
   assert.equal(setupNeeded.canSetup, true);
   assert.equal(setupNeeded.actionLabel, 'Open Accessibility Settings');
   assert.equal(setupNeeded.prompt, true);
-  assert.equal(checking.label, 'Allowed · Checking');
+  assert.equal(checking.label, 'Checking');
   assert.equal(checking.canSetup, false);
   assert.equal(checking.checkingMessage, 'Checking Computer Use…');
   assert.equal(checkingMacos.checkingMessage, 'Checking macOS permissions…');
-  assert.equal(ready.label, 'Allowed · Ready');
+  assert.equal(ready.label, 'Ready');
   assert.equal(ready.canSetup, false);
   assert.equal(ready.prompt, false);
 });
@@ -478,7 +478,7 @@ test('Host access UI uses five friendly permissions and visible action reasons',
   assert.match(source, /Launcher setup needs attention/);
   assert.match(source, /data-browser-readiness/);
   assert.match(source, /data-computer-use-readiness/);
-  assert.match(source, /Allowed · Setup needed/);
+  assert.match(source, /Setup needed/);
   assert.doesNotMatch(source, /data-install-cli/);
   assert.doesNotMatch(source, /2\.5 or newer/);
   assert.doesNotMatch(source, /Personal browser/);

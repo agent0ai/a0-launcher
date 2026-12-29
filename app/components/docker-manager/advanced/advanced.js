@@ -1,5 +1,5 @@
 import { defaultInstanceName } from "../instance-defaults.js";
-import { byId, compactText } from "../component-utils.js";
+import { byId, compactText, fmtBytes, formatDockerFlavor } from "../component-utils.js";
 
 const DEFAULT_IMAGE = "agent0ai/agent-zero";
 const DEFAULT_TAG = "latest";
@@ -14,18 +14,6 @@ let editorRetryTimer = 0;
 let activeFileName = "";
 let lastDeveloperProgressKey = "";
 let project = { token: "", name: "", files: [], warnings: [] };
-
-function fmtBytes(bytes) {
-  if (bytes === null || bytes === undefined || bytes === "" || !Number.isFinite(Number(bytes))) return "Unknown";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = Number(bytes);
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`;
-}
 
 function splitImageTag(imageValue, tagValue) {
   let image = compactText(imageValue, DEFAULT_IMAGE);
@@ -357,8 +345,6 @@ function renderFileTabs() {
 function renderDeveloperEditor() {
   const file = activeFile();
   const editorEl = byId("developerEditor");
-  const empty = byId("developerEditorEmpty");
-  if (empty) empty.hidden = !!file;
   if (editorEl) editorEl.hidden = !file;
   if (!developerEditor || !file) return;
   editorChangeMuted = true;
@@ -385,12 +371,20 @@ function defaultDeveloperImageTag() {
   return `${name}:latest`;
 }
 
+// Without a project there is one thing to do, so the workbench stays away and the
+// same project buttons sit under the invitation instead of beside the name.
 function renderProject() {
-  const summary = byId("developerProjectSummary");
-  if (summary) {
-    summary.textContent = project.token
-      ? `${project.name} · ${project.files.length} file${project.files.length === 1 ? "" : "s"}`
-      : "Open a project folder or create a Docker file";
+  const open = !!project.token;
+  const head = byId("developerProjectHead");
+  const empty = byId("developerEmpty");
+  const toolbar = byId("developerToolbar");
+  if (head && empty && toolbar) {
+    head.hidden = !open;
+    empty.hidden = open;
+    byId("developerWorkbench").hidden = !open;
+    byId("developerProjectName").textContent = project.name;
+    byId("openDeveloperProjectBtn").classList.toggle("confirm", !open);
+    (open ? head : empty).appendChild(toolbar);
   }
   const tagInput = byId("developerImageTagInput");
   if (tagInput && tagInput.dataset.project !== project.token) {
@@ -423,7 +417,7 @@ function loadProject(result) {
     : project.files[0]?.name || "";
   renderProject();
   if (project.warnings.length) setOutput(project.warnings.join("\n"), "error");
-  else setOutput(project.files.length ? "Project opened." : "Project folder opened. Create a Docker file to begin.");
+  else setOutput(project.files.length ? "" : "This folder has no Docker file yet. Create one to begin.");
 }
 
 function updateActionState() {
@@ -448,8 +442,8 @@ function updateActionState() {
   }
   const tagField = byId("developerImageTagField");
   if (tagField) tagField.hidden = file?.kind !== "dockerfile";
-  const context = byId("developerActionContext");
-  if (context) context.textContent = project.token ? `Build context: ${project.name}` : "Project root is the build context";
+  // Compose projects start; a lone Dockerfile can only be built.
+  byId("buildDeveloperProjectBtn")?.classList.toggle("confirm", !compose);
 }
 
 async function openDeveloperProject(mode = "folder") {
@@ -522,7 +516,7 @@ function actionFile(action) {
 async function inspectDeveloperProject(action) {
   const file = actionFile(action);
   if (!file || !(await saveDirtyDeveloperFiles())) return;
-  setOutput(action === "logs" ? "Loading logs..." : `Validating ${file.name}...`);
+  setOutput(action === "logs" ? "Loading logs…" : `Validating ${file.name}…`);
   const result = await window.dockerManagerActions?.inspectDeveloperProject?.({
     projectToken: project.token,
     fileName: file.name,
@@ -571,7 +565,7 @@ function renderDeveloperProgress(state) {
   if (key === lastDeveloperProgressKey) return;
   lastDeveloperProgressKey = key;
   const tone = progress.status === "failed" ? "error" : "";
-  setOutput(progress.developerOutput || progress.detail || progress.message || "Working...", tone);
+  setOutput(progress.developerOutput || progress.detail || progress.message || "Working…", tone);
 }
 
 async function runCustomImage() {
@@ -599,21 +593,6 @@ function yesNo(value) {
   return "Unknown";
 }
 
-function formatDockerFlavor(value) {
-  const flavor = String(value || "").trim();
-  const labels = {
-    docker_desktop: "Docker Desktop",
-    docker_engine: "Docker Engine",
-    colima: "Colima",
-    orbstack: "OrbStack",
-    rancher_desktop: "Rancher Desktop",
-    podman: "Podman",
-    wsl_engine: "Agent Zero local runtime",
-    unknown: "Docker runtime"
-  };
-  return labels[flavor] || displayText(flavor, "Docker runtime");
-}
-
 function formatHost(value, fallback = "Default Docker host") {
   const text = String(value || "").trim();
   return text || fallback;
@@ -635,70 +614,43 @@ function joinList(value, fallback = "None reported") {
   return items.length ? items.join(", ") : fallback;
 }
 
-function diagnosticRow(label, value, className = "") {
+function diagnosticRow(label, value, isPath = false) {
   const row = document.createElement("div");
   row.className = "dm-diagnostic-row";
-  const labelEl = document.createElement("div");
-  labelEl.className = "dm-diagnostic-label";
+  const labelEl = document.createElement("dt");
   labelEl.textContent = label;
-  const valueEl = document.createElement("div");
-  valueEl.className = `dm-diagnostic-value${className ? ` ${className}` : ""}`;
+  const valueEl = document.createElement("dd");
+  valueEl.className = isPath ? "is-path" : "";
   valueEl.textContent = displayText(value);
-  row.appendChild(labelEl);
-  row.appendChild(valueEl);
+  row.append(labelEl, valueEl);
   return row;
 }
 
 function diagnosticSection(title, rows) {
   const section = document.createElement("section");
-  section.className = "dm-diagnostic-section";
-  const heading = document.createElement("h4");
-  heading.className = "dm-diagnostic-heading";
+  const heading = document.createElement("h3");
+  heading.className = "dm-group-title";
   heading.textContent = title;
-  const list = document.createElement("div");
+  const list = document.createElement("dl");
   list.className = "dm-diagnostic-rows";
-  for (const row of rows) {
-    if (!row || row.length < 2) continue;
-    list.appendChild(diagnosticRow(row[0], row[1], row[2] || ""));
-  }
-  section.appendChild(heading);
-  section.appendChild(list);
+  list.append(...rows.map(([label, value, isPath]) => diagnosticRow(label, value, isPath)));
+  section.append(heading, list);
   return section;
 }
 
 function renderRuntimeSummary(box, state, diagnostic) {
   const runtimeDiagnostics = state?.runtimeDiagnostics || {};
-  const runtime = state?.runtime || {};
-  const env = state?.environment || {};
+  const flavor = formatDockerFlavor(runtimeDiagnostics.dockerFlavor || state?.runtime?.dockerFlavor || state?.environment?.dockerFlavor);
   const available = state?.dockerAvailable || runtimeDiagnostics.reachable === true;
-  const summary = document.createElement("div");
-  summary.className = "dm-diagnostic-summary";
-
-  const dot = document.createElement("span");
-  dot.className = `dm-diagnostic-dot ${available ? "is-ok" : "is-warn"}`;
-  dot.setAttribute("aria-hidden", "true");
-
-  const copy = document.createElement("div");
-  const title = document.createElement("div");
-  title.className = "dm-diagnostic-summary-title";
-  title.textContent = available ? "Docker runtime is reachable" : "Docker runtime is unavailable";
-  const detail = document.createElement("div");
-  detail.className = "sv-subtitle";
+  const status = document.createElement("div");
+  status.className = `status dm-diagnostic-status ${available ? "status-running" : "status-offline"}`;
+  status.textContent = `${flavor} ${available ? "is reachable" : "is unavailable"}`;
+  box.appendChild(status);
+  if (available) return;
+  const detail = document.createElement("p");
+  detail.className = "dm-panel-copy";
   detail.textContent = diagnostic;
-  copy.appendChild(title);
-  copy.appendChild(detail);
-
-  const meta = document.createElement("div");
-  meta.className = "dm-diagnostic-summary-meta";
-  meta.textContent = [
-    formatDockerFlavor(runtimeDiagnostics.dockerFlavor || runtime.dockerFlavor || env.dockerFlavor),
-    displayText(runtimeDiagnostics.serverVersion || env.daemonVersion, "")
-  ].filter(Boolean).join(" - ");
-
-  summary.appendChild(dot);
-  summary.appendChild(copy);
-  summary.appendChild(meta);
-  box.appendChild(summary);
+  box.appendChild(detail);
 }
 
 function renderDiagnostics(state) {
@@ -715,17 +667,17 @@ function renderDiagnostics(state) {
   box.innerHTML = "";
   renderRuntimeSummary(box, state, diagnostic);
   box.appendChild(diagnosticSection("Engine", [
-    ["Endpoint", formatHost(runtimeDiagnostics.dockerHost || runtime.dockerHost || env.dockerHost?.raw)],
+    ["Endpoint", formatHost(runtimeDiagnostics.dockerHost || runtime.dockerHost || env.dockerHost?.raw), true],
     ["Server version", runtimeDiagnostics.serverVersion || env.daemonVersion],
     ["API version", runtimeDiagnostics.apiVersion],
     ["Operating system", runtimeDiagnostics.operatingSystem || runtimeDiagnostics.os],
     ["Architecture", runtimeDiagnostics.arch || env.arch],
     ["Kernel", runtimeDiagnostics.kernelVersion],
-    ["Docker root", runtimeDiagnostics.dockerRootDir]
+    ["Docker root", runtimeDiagnostics.dockerRootDir, true]
   ]));
   box.appendChild(diagnosticSection("Configuration", [
     ["Storage driver", runtimeDiagnostics.storageDriver],
-    ["Cgroup", [runtimeDiagnostics.cgroupDriver, runtimeDiagnostics.cgroupVersion].filter(Boolean).join(" / ")],
+    ["Cgroup", [runtimeDiagnostics.cgroupDriver, runtimeDiagnostics.cgroupVersion && `v${runtimeDiagnostics.cgroupVersion}`].filter(Boolean).join(", ")],
     ["Logging driver", runtimeDiagnostics.loggingDriver],
     ["Rootless", yesNo(runtimeDiagnostics.rootless)],
     ["Live restore", yesNo(runtimeDiagnostics.liveRestoreEnabled)],
@@ -736,7 +688,7 @@ function renderDiagnostics(state) {
       `${formatRuntimeCount(runtimeDiagnostics.containers?.running)} running`,
       `${formatRuntimeCount(runtimeDiagnostics.containers?.paused)} paused`,
       `${formatRuntimeCount(runtimeDiagnostics.containers?.stopped)} stopped`
-    ].join(" / ")],
+    ].join(", ")],
     ["Images", formatRuntimeCount(runtimeDiagnostics.images ?? (state?.images || []).length)],
     ["CPUs", formatCpuCount(runtimeDiagnostics.cpus)],
     ["Memory", fmtBytes(runtimeDiagnostics.memoryBytes)],
@@ -755,62 +707,99 @@ function renderDiagnostics(state) {
   }
 }
 
+// Docker names a volume with 64 hex digits when nobody did.
+function isUnnamedVolume(volume) {
+  return /^[0-9a-f]{64}$/.test(volume?.name || "");
+}
+
+function volumeDate(volume) {
+  const date = new Date(volume?.createdAt || "");
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+// `usedBy` is null when no volume belongs to an Instance, which drops that column.
+function volumeRow(volume, usedBy) {
+  const name = volume?.name || "";
+  const row = document.createElement("div");
+  row.className = "dm-row";
+  const title = document.createElement("span");
+  title.className = "dm-row-name";
+  title.title = name;
+  const label = document.createElement("strong");
+  label.textContent = isUnnamedVolume(volume) ? name.slice(0, 12) : name || "volume";
+  title.appendChild(label);
+  const cells = [volumeDate(volume), usedBy].filter((text) => text !== null).map((text) => {
+    const cell = document.createElement("span");
+    cell.className = "dm-row-value";
+    cell.textContent = text;
+    return cell;
+  });
+
+  const actions = document.createElement("span");
+  actions.className = "dm-row-actions";
+  const remove = document.createElement("button");
+  remove.className = "button cancel dm-icon-button";
+  remove.type = "button";
+  remove.title = "Remove volume";
+  remove.setAttribute("aria-label", `Remove volume ${name}`);
+  remove.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
+  remove.addEventListener("click", async () => {
+    if (!name || !window.confirm(`Remove volume ${name}?`)) return;
+    await window.dockerManagerActions?.removeVolume?.(name);
+  });
+  actions.appendChild(remove);
+  row.append(title, ...cells, actions);
+  return row;
+}
+
+let unnamedVolumesOpen = false;
+
 function renderVolumes(state) {
   const list = byId("advancedVolumesList");
-  const subtitle = byId("advancedVolumesSubtitle");
-  const volumes = Array.isArray(state?.volumes) ? state.volumes : [];
-  if (subtitle) subtitle.textContent = `${volumes.length} volume${volumes.length === 1 ? "" : "s"}`;
   if (!list) return;
+  const volumes = Array.isArray(state?.volumes) ? state.volumes : [];
+  const containers = Array.isArray(state?.containers) ? state.containers : [];
+  const owners = (volume) => containers
+    .filter((container) => container?.workspaceStorage?.volumeName && container.workspaceStorage.volumeName === volume?.name)
+    .map((container) => container.instanceName || container.containerName)
+    .join(", ");
+  const hasOwners = volumes.some(owners);
+  const usedBy = (volume) => (hasOwners ? owners(volume) : null);
+  const newest = (left, right) => Date.parse(right?.createdAt || 0) - Date.parse(left?.createdAt || 0);
+  const named = volumes.filter((volume) => !isUnnamedVolume(volume)).sort(newest);
+  const unnamed = volumes.filter(isUnnamedVolume).sort(newest);
 
-  list.innerHTML = "";
+  list.replaceChildren();
+  list.classList.toggle("has-use", hasOwners);
   if (!volumes.length) {
     const empty = document.createElement("div");
-    empty.className = "sv-subtitle";
-    empty.textContent = "No volumes found.";
+    empty.className = "dm-empty";
+    empty.textContent = "No storage volumes yet.";
     list.appendChild(empty);
     return;
   }
+  const head = document.createElement("div");
+  head.className = "dm-row dm-row-head";
+  head.append(...["Name", "Created", ...(hasOwners ? ["Used by"] : [])].map((text) => {
+    const cell = document.createElement("span");
+    cell.textContent = text;
+    return cell;
+  }));
+  list.append(head, ...named.map((volume) => volumeRow(volume, usedBy(volume))));
+  if (!unnamed.length) return;
 
-  for (const volume of volumes) {
-    const row = document.createElement("div");
-    row.className = "item";
-
-    const left = document.createElement("div");
-    const title = document.createElement("div");
-    title.className = "item-title";
-    title.textContent = volume?.name || "volume";
-    const meta = document.createElement("div");
-    meta.className = "item-meta";
-    meta.textContent = [volume?.driver || "", volume?.mountpoint || ""].filter(Boolean).join(" - ");
-    left.appendChild(title);
-    left.appendChild(meta);
-
-    const actions = document.createElement("div");
-    actions.className = "item-actions";
-    const remove = document.createElement("button");
-    remove.className = "button cancel";
-    remove.type = "button";
-    remove.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span><span>Remove</span>';
-    remove.addEventListener("click", async () => {
-      const name = volume?.name || "";
-      if (!name || !window.confirm(`Remove volume ${name}?`)) return;
-      await window.dockerManagerActions?.removeVolume?.(name);
-    });
-    actions.appendChild(remove);
-
-    row.appendChild(left);
-    row.appendChild(actions);
-    list.appendChild(row);
-  }
+  const group = document.createElement("details");
+  group.className = "dm-row-group";
+  group.open = unnamedVolumesOpen || !named.length;
+  group.addEventListener("toggle", () => { unnamedVolumesOpen = group.open; });
+  const summary = document.createElement("summary");
+  summary.textContent = `${unnamed.length} unnamed volume${unnamed.length === 1 ? "" : "s"}`;
+  group.append(summary, ...unnamed.map((volume) => volumeRow(volume, usedBy(volume))));
+  list.appendChild(group);
 }
 
 function render(state) {
   lastState = state || {};
-  const subtitle = byId("advancedSubtitle");
-  if (subtitle) {
-    const running = (lastState.containers || []).filter((item) => item?.state === "running").length;
-    subtitle.textContent = `${running} running, ${(lastState.images || []).length} image${(lastState.images || []).length === 1 ? "" : "s"}`;
-  }
   renderDiagnostics(lastState);
   renderVolumes(lastState);
   renderDeveloperProgress(lastState);

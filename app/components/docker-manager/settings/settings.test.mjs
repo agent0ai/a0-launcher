@@ -25,6 +25,7 @@ function fakeDocument(elements) {
       return elements.get(id) || null;
     },
     querySelector(selector) {
+      if (selector.endsWith('[data-dirty]')) return [...elements.values()].find((element) => element.dataset?.dirty) || null;
       return elements.get(selector) || null;
     },
     querySelectorAll() {
@@ -182,7 +183,7 @@ test('Settings save persists every sub-tab payload and a disabled Host access de
     true
   ]);
   assert.deepEqual(calls.at(-1), ['success', { message: 'Settings saved.', title: 'Agent Zero' }]);
-  assert.equal(elements.get('saveSettingsBtn').disabled, false);
+  assert.equal(elements.get('saveSettingsBtn').disabled, true, 'nothing is left to save');
   assert.equal(elements.get('uiPortInput').dataset.dirty, undefined);
   assert.equal(elements.get('workspaceStorageMode').dataset.dirty, undefined);
   assert.equal(elements.get('workspaceHostRoot').dataset.dirty, undefined);
@@ -252,4 +253,20 @@ test('the Startup tab and switch are part of the Settings page', async () => {
   assert.match(html, /<label class="dm-host-access-switch-line" for="restoreInstanceTabs">/);
   assert.match(html, /<input id="restoreInstanceTabs" type="checkbox" checked>/);
   assert.match(script, /SETTINGS_TABS = \[[^\]]*"startup"\]/);
+});
+
+test('Save waits for an edit, and for the Launcher to be free', () => {
+  const save = elements.get('saveSettingsBtn');
+  const input = elements.get('uiPortInput');
+  for (const element of elements.values()) delete element.dataset?.dirty;
+  const show = (state) => listeners['dm:state']({ detail: { ...globalThis.window.__dmLastState, ...state } });
+
+  show({});
+  assert.equal(save.disabled, true);
+  input.dataset.dirty = '1';
+  show({});
+  assert.equal(save.disabled, false);
+  show({ progress: { status: 'running' } });
+  assert.equal(save.disabled, true);
+  delete input.dataset.dirty;
 });

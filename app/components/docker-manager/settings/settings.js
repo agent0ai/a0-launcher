@@ -1,6 +1,5 @@
 import {
-  ADVANCED_INSTANCE_MODEL_SLOTS,
-  PRIMARY_INSTANCE_MODEL_SLOTS,
+  INSTANCE_MODEL_SLOTS,
   applyInstanceDefaultsToForm,
   bindInstanceDefaultDirtyTracking,
   bindInstanceDefaultProviderPlaceholderSync,
@@ -150,7 +149,7 @@ function replaceSelectOptions(select, placeholder, items, selectedValue, showTag
   for (const item of items) {
     const key = String(item.key || "");
     const label = String(item.label || key);
-    add(key, showTagKey && key && label !== key ? `${label} · @a0.${key}` : label);
+    add(key, showTagKey && key && label !== key ? `${label} (@a0.${key})` : label);
   }
   if (selectedValue && !items.some((item) => item.key === selectedValue)) {
     add(selectedValue, `${selectedValue} (unavailable)`);
@@ -225,15 +224,10 @@ function syncStoragePreferenceFields() {
 }
 
 function renderModelFields() {
-  const primary = byId("settingsPrimaryModels");
-  const advanced = byId("settingsAdvancedModels");
-  if (primary && !primary.dataset.rendered) {
-    primary.innerHTML = instanceModelRowsHtml(PRIMARY_INSTANCE_MODEL_SLOTS, null, "settings");
-    primary.dataset.rendered = "1";
-  }
-  if (advanced && !advanced.dataset.rendered) {
-    advanced.innerHTML = instanceModelRowsHtml(ADVANCED_INSTANCE_MODEL_SLOTS, null, "settings");
-    advanced.dataset.rendered = "1";
+  const models = byId("settingsModels");
+  if (models && !models.dataset.rendered) {
+    models.innerHTML = instanceModelRowsHtml(INSTANCE_MODEL_SLOTS, null, "settings");
+    models.dataset.rendered = "1";
   }
   bindInstanceDefaultProviderPlaceholderSync(document, "settings");
 }
@@ -244,23 +238,22 @@ function renderHostAccessFields(state = window.__dmLastState || {}) {
   const defaults = normalizeHostAccessConfig(state?.hostAccess?.defaults, { scopes: { computer_use: true } }, "local");
   const enabled = defaults.configured && defaults.masterEnabled;
   root.innerHTML = `
-    <div class="dm-field-label">Host access</div>
-    <div class="dm-field-hint">Default for new local Instances. Remote Instances require their own opt-in.</div>
+    <h3 class="dm-group-title">Host access</h3>
     ${hostAccessSwitchLineHtml(
       "settingsHostAccessConfigured",
-      "Allow new Instances to use this computer",
-      "New Instances can use this computer while open with the Launcher, either in a tab or detached window.",
+      "Allow new local Instances to use this computer",
+      "Only while open in Launcher. Remote Instances start with this off.",
       enabled
     )}
     ${hostAccessScopeFieldsHtml("settingsHostAccess", defaults.scopes, {
       compact: true,
       detailsContent: `<div class="dm-field">
-        <label for="settingsHostAccessFolder">Default local folder for files and commands <span class="dm-optional">optional</span></label>
+        <label for="settingsHostAccessFolder">Fallback folder for files and commands (optional)</label>
         <div class="dm-host-folder-row">
-          <input id="settingsHostAccessFolder" class="dm-text-input" type="text" readonly placeholder="Choose a fallback folder" data-host-config-control>
-          <button class="button" type="button" data-host-folder data-host-config-control>Choose</button>
+          <input id="settingsHostAccessFolder" class="dm-text-input" type="text" readonly data-host-config-control>
+          <button class="button" type="button" data-host-folder data-host-config-control>Choose folder</button>
         </div>
-        <div class="dm-field-hint">Used when an Instance has no workspace on this computer. Agent Zero reads and writes files here. Commands start here but can reach other folders.</div>
+        <div class="dm-field-hint">For Instances without a workspace on this computer. Commands start here but can reach other folders.</div>
       </div>`
     })}`;
   root.dataset.rendered = "1";
@@ -279,6 +272,7 @@ function renderHostAccessFields(state = window.__dmLastState || {}) {
     if (result?.path && folder) {
       folder.value = result.path;
       folder.dataset.dirty = "1";
+      syncSaveButton();
     }
   });
 }
@@ -348,9 +342,13 @@ function clearPortDirty() {
   delete byId("sshPortInput")?.dataset.dirty;
 }
 
-function setSaveSettingsDisabled(disabled) {
+// Every field marks itself dirty when edited, so Save is live only while an edit waits.
+function syncSaveButton(state = window.__dmLastState) {
   const saveBtn = byId("saveSettingsBtn");
-  if (saveBtn) saveBtn.disabled = !!disabled;
+  if (!saveBtn) return;
+  saveBtn.disabled = settingsSaveInProgress
+    || state?.progress?.status === "running"
+    || !document.querySelector(".dm-settings-page [data-dirty]");
 }
 
 async function saveAllSettings() {
@@ -365,7 +363,7 @@ async function saveAllSettings() {
   const envResult = buildInstanceEnvText(instanceDefaults);
 
   settingsSaveInProgress = true;
-  setSaveSettingsDisabled(true);
+  syncSaveButton();
   try {
     const portPreferences = readPortPreferences();
     const storagePreferences = readStoragePreferences();
@@ -427,7 +425,7 @@ async function saveAllSettings() {
     }
   } finally {
     settingsSaveInProgress = false;
-    setSaveSettingsDisabled(false);
+    syncSaveButton();
   }
 }
 
@@ -443,7 +441,6 @@ function populateFromState(state) {
   const hostRoot = byId("workspaceHostRoot");
   const hostPathMode = byId("workspaceHostPathMode");
   const volumePrefix = byId("workspaceVolumePrefix");
-  const saveSettingsBtn = byId("saveSettingsBtn");
 
   if (uiInput && prefs?.ui != null && !uiInput.dataset.dirty) {
     uiInput.value = prefs.ui;
@@ -455,7 +452,7 @@ function populateFromState(state) {
   if (hostRoot && !hostRoot.dataset.dirty) hostRoot.value = storagePrefs.hostRoot;
   if (hostPathMode && !hostPathMode.dataset.dirty) hostPathMode.value = storagePrefs.hostPathMode;
   if (volumePrefix && !volumePrefix.dataset.dirty) volumePrefix.value = storagePrefs.volumePrefix;
-  if (saveSettingsBtn) saveSettingsBtn.disabled = settingsSaveInProgress || state?.progress?.status === "running";
+  syncSaveButton(state);
   syncStoragePreferenceFields();
   populateHostAccessFields(state);
   populateA0TagFields(state);
@@ -524,6 +521,9 @@ function bindActions() {
   if (saveSettingsBtn && !saveSettingsBtn.dataset.bound) {
     saveSettingsBtn.dataset.bound = "1";
     saveSettingsBtn.addEventListener("click", saveAllSettings);
+    // Bubbles after each field's own listener, which has marked it by then.
+    const page = document.querySelector(".dm-settings-page");
+    for (const event of ["input", "change"]) page?.addEventListener(event, () => syncSaveButton());
   }
 }
 

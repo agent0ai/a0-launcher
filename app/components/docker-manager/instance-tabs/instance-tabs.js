@@ -1,4 +1,4 @@
-import { instanceColorTone, createInstanceIcon } from "../card-visuals.js";
+import { createInstanceIcon, instanceColorTone } from "../card-visuals.js";
 import { openHostAccessDialog } from "../host-access-dialog.js";
 import { openInstanceAppearanceDialog } from "../instance-appearance-dialog.js";
 import { byId } from "../component-utils.js";
@@ -150,7 +150,7 @@ function saveTabAppearance(tab, appearance) {
 
 function openTabAppearance(tab, title) {
   openInstanceAppearanceDialog({
-    title: `${title} Colour/Icon`,
+    title: `Colour and icon of ${title}`,
     currentColor: tab?.color || "",
     currentIcon: tab?.icon || "",
     favicon: tab?.favicon,
@@ -224,14 +224,12 @@ function render(state = window.__dmLastState || { instanceTabs: { tabs: [], acti
     const icon = document.createElement("button");
     icon.type = "button";
     icon.className = "dm-instance-tab-icon";
-    icon.title = isActive ? `Change ${tabTitle} Colour/Icon` : `Show ${tabTitle}`;
+    icon.title = isActive ? `Change colour and icon of ${tabTitle}` : `Show ${tabTitle}`;
     icon.setAttribute("aria-label", icon.title);
     icon.appendChild(createInstanceIcon(tab));
+    // Only a colour someone chose, and only on an icon from the picker: images keep their own.
     const tone = instanceColorTone(tab?.color);
-    if (tone && !tab?.loading) {
-      icon.style.color = tone.fg;
-      if (icon.querySelector("img")) icon.style.backgroundColor = tone.bg;
-    }
+    if (tone && !tab?.loading) icon.style.color = tone.fg;
     icon.addEventListener("click", () => {
       if (isActive) openTabAppearance(tab, tabTitle);
       else window.dockerManagerActions?.selectInstanceTab?.(tab.id);

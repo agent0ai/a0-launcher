@@ -7,7 +7,7 @@ import {
   scopeFieldsHtml as hostAccessScopeFieldsHtml,
   switchLineHtml as hostAccessSwitchLineHtml
 } from "./host-access-dialog.js";
-import { closeDialog, escapeHtml } from "./component-utils.js";
+import { closeDialog, dialogCloseHtml, escapeHtml } from "./component-utils.js";
 
 function normalizeUrlInput(value) {
   let raw = String(value || "").trim();
@@ -85,21 +85,30 @@ function remoteCredentialEditAction({ saved = false, mode = "keep", username, pa
     : { ok: true, action: "none" };
 }
 
+function loginInputsHtml({ username = "", optional = false } = {}) {
+  const suffix = optional ? " (optional)" : "";
+  return `<div class="dm-inline-field-grid">
+            <div class="dm-field">
+              <label for="remoteAuthLogin">Login username${suffix}</label>
+              <input id="remoteAuthLogin" class="dm-text-input" type="text" autocomplete="username" value="${escapeHtml(username)}">
+            </div>
+            <div class="dm-field">
+              <label for="remoteAuthPassword">Login password${suffix}</label>
+              <input id="remoteAuthPassword" class="dm-text-input" type="password" autocomplete="current-password">
+            </div>
+          </div>`;
+}
+
 function loginFieldHtml(savedCredentials = null) {
   if (!savedCredentials) {
     return `<div class="dm-field">
-          <div class="dm-field-label">Existing Instance login <span class="dm-field-hint">(optional)</span></div>
-          <div class="dm-inline-field-grid">
-            <input id="remoteAuthLogin" class="dm-text-input" type="text" autocomplete="username" placeholder="Username" aria-label="Instance login username">
-            <input id="remoteAuthPassword" class="dm-text-input" type="password" autocomplete="current-password" placeholder="Password" aria-label="Instance login password">
-          </div>
-          <div class="dm-field-hint">Saved in Launcher for automatic sign-in. Leave blank to sign in later.</div>
+          ${loginInputsHtml({ optional: true })}
+          <div class="dm-field-hint">Saved in Launcher for automatic sign-in. Leave empty to sign in yourself.</div>
         </div>`;
   }
   const username = String(savedCredentials.username || "");
   const detail = username ? `<small>Username: <b>${escapeHtml(username)}</b></small>` : "";
   return `<div class="dm-field">
-          <div class="dm-field-label">Existing Instance login</div>
           <div class="dm-saved-credentials" data-credentials-view="keep">
             <span class="material-symbols-outlined" aria-hidden="true">key</span>
             <div>
@@ -111,19 +120,15 @@ function loginFieldHtml(savedCredentials = null) {
               <button class="button" type="button" data-credentials-mode="remove">Remove</button>
             </div>
           </div>
-          <div class="dm-field-hint" data-credentials-view="keep">No need to enter them again.</div>
           <div data-credentials-view="change" hidden>
-            <div class="dm-inline-field-grid">
-              <input id="remoteAuthLogin" class="dm-text-input" type="text" autocomplete="username" placeholder="Username" aria-label="Instance login username" value="${escapeHtml(username)}">
-              <input id="remoteAuthPassword" class="dm-text-input" type="password" autocomplete="current-password" placeholder="Password" aria-label="Instance login password">
-            </div>
+            ${loginInputsHtml({ username })}
             <div class="dm-saved-credentials-footer">
-              <span class="dm-field-hint">Both fields are required.</span>
+              <span class="dm-field-hint">Enter both to replace the saved login.</span>
               <button class="button" type="button" data-credentials-mode="keep">Keep saved</button>
             </div>
           </div>
           <div class="dm-saved-credentials-footer" data-credentials-view="remove" hidden>
-            <span class="dm-field-hint">Saved credentials will be removed when you click Save.</span>
+            <span class="dm-field-hint">The saved login goes away when you save.</span>
             <button class="button" type="button" data-credentials-mode="keep">Undo</button>
           </div>
         </div>`;
@@ -175,7 +180,7 @@ function openRestartToApplyDialog() {
     <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="restartToApplyTitle">
       <div class="dm-dialog-header">
         <h2 id="restartToApplyTitle" class="dm-dialog-title">Restart to apply</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">&times;</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
         <p class="dm-dialog-copy">The certificate setting takes effect after the Launcher restarts.</p>
@@ -230,24 +235,26 @@ function openRemoteInstanceDialog(options = {}, editing = null) {
   dialog.className = `dm-dialog-backdrop${options.backdropClass ? ` ${options.backdropClass}` : ""}`;
   dialog.setAttribute("role", "presentation");
   dialog.innerHTML = `
-    <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="remoteInstanceTitle">
+    <form class="dm-dialog is-wide" role="dialog" aria-modal="true" aria-labelledby="remoteInstanceTitle">
       <div class="dm-dialog-header">
         <h2 id="remoteInstanceTitle" class="dm-dialog-title">${escapeHtml(title)}</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">&times;</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body dm-run-instance-body">
         ${dialogIntroHtml(options.intro)}
         <div class="dm-field">
           <label for="remoteInstanceUrl">Instance URL</label>
           <input id="remoteInstanceUrl" class="dm-text-input" type="text" inputmode="url" autocomplete="url" placeholder="https://agent-zero.example.com">
-          <div class="dm-field-hint">Address of an existing Agent Zero. Uses http:// if omitted.</div>
+          <div class="dm-field-hint">Include https:// if the server uses it.</div>
           <details id="remoteCertificateOptions" class="dm-advanced" hidden${editing?.allowUntrustedCertificate ? " open" : ""}>
             <summary>Certificate options</summary>
-            <label class="dm-checkbox-line">
-              <input id="remoteAllowUntrustedCertificate" type="checkbox" disabled>
-              <span>Trust this Instance's certificate</span>
-            </label>
-            <div class="dm-field-hint">For self-signed or private-CA certificates. Must still match this address.</div>
+            <div class="dm-field">
+              <label class="dm-checkbox-line">
+                <input id="remoteAllowUntrustedCertificate" type="checkbox" disabled>
+                <span>Trust this Instance's certificate</span>
+              </label>
+              <div class="dm-field-hint">For self-signed or private-CA certificates. It must still match this address.</div>
+            </div>
           </details>
         </div>
         <div class="dm-field">
@@ -266,7 +273,7 @@ function openRemoteInstanceDialog(options = {}, editing = null) {
             <div class="dm-field">
               <label for="remoteHostAccessFolder">Local folder for files and commands</label>
               <div class="dm-host-folder-row">
-                <input id="remoteHostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(hostFolderValue)}" placeholder="Choose a folder to allow access" data-host-config-control>
+                <input id="remoteHostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(hostFolderValue)}" data-host-config-control>
                 <button class="button" type="button" data-host-folder data-host-config-control>Choose folder</button>
               </div>
               <div class="dm-field-hint">On this computer, not the server. Commands can also reach other folders.</div>

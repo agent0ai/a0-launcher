@@ -111,56 +111,46 @@ function remoteInstanceVisualSeed(remote) {
   return remote?.url || remote?.name || remote?.id || "remote";
 }
 
-function versionVisualLabel(value, fallback = "Version") {
-  const raw = String(value || "").trim();
-  if (!raw) return fallback;
-  const tag = raw.includes(":") ? raw.slice(raw.lastIndexOf(":") + 1) : raw;
-  return tag.replace(/^v(?=\d+\.)/i, "") || fallback;
-}
-
-function createVersionVisual(value, options = {}) {
-  const seed = String(options.seed || value || options.fallback || "version");
-  const label = versionVisualLabel(value, options.fallback || "Version");
-  const tone = toneForSeed(seed);
+function createInstanceVisual(value, options = {}) {
+  const label = String(value || "").trim() || "Instance";
   const visual = document.createElement("div");
-  const lengthClass = label.length > 14 ? " is-compact" : label.length > 8 ? " is-long" : "";
-  visual.className = `dm-card-visual dm-card-version-visual${lengthClass}`;
+  visual.className = "dm-card-visual";
+  const tone = toneForSeed(String(options.seed || label), options.color || "");
   visual.style.setProperty("--dm-version-fg", tone.fg);
   visual.style.setProperty("--dm-version-bg", tone.bg);
   visual.style.setProperty("--dm-version-border", tone.border);
-  visual.setAttribute("aria-hidden", "true");
 
   const text = document.createElement("span");
-  text.className = "dm-card-version-text";
-  text.textContent = label;
+  text.className = "dm-card-name";
+  // A long address breaks after a dot, not in the middle of a word.
+  label.split(/(?<=[._/])/).forEach((part, index) => {
+    if (index) text.appendChild(document.createElement("wbr"));
+    text.append(part);
+  });
   visual.appendChild(text);
+
+  if (options.version) {
+    const badge = document.createElement("span");
+    badge.className = "dm-card-version";
+    badge.title = options.source || "";
+    badge.textContent = options.version;
+    if (options.branch) {
+      const branch = document.createElement("span");
+      branch.className = "dm-card-version-branch";
+      branch.textContent = options.branch;
+      badge.appendChild(branch);
+    }
+    visual.appendChild(badge);
+  }
   return visual;
 }
 
-function createInstanceVisual(value, options = {}) {
-  const label = String(value || "").trim() || "Instance";
-  const badge = versionVisualLabel(options.badge || options.version || "", "");
-  const seed = String(options.seed || value || badge || "instance");
-  const tone = toneForSeed(seed, options.color || "");
-  const visual = document.createElement("div");
-  visual.className = "dm-card-visual dm-card-instance-visual";
-  visual.style.setProperty("--dm-version-fg", tone.fg);
-  visual.style.setProperty("--dm-version-bg", tone.bg);
-  visual.style.setProperty("--dm-version-border", tone.border);
-  visual.setAttribute("aria-label", badge ? `${label}, version ${badge}` : label);
-
-  const text = document.createElement("span");
-  text.className = "dm-card-instance-name";
-  text.textContent = label;
-  visual.appendChild(text);
-
-  if (badge) {
-    const chip = document.createElement("span");
-    chip.className = "dm-card-instance-version";
-    chip.textContent = badge;
-    visual.appendChild(chip);
-  }
-
+// A version is one short word or number, so the artwork sets it as large as it fits.
+function createVersionVisual(name, { seed, note } = {}) {
+  const visual = createInstanceVisual(name, { seed, version: note });
+  visual.classList.add("dm-card-version-visual");
+  visual.style.setProperty("--dm-name-length", name.length);
+  visual.setAttribute("aria-hidden", "true");
   return visual;
 }
 
@@ -176,6 +166,5 @@ export {
   normalizedInstanceColorId,
   normalizedInstanceIconId,
   remoteInstanceVisualSeed,
-  toneForSeed,
-  versionVisualLabel
+  toneForSeed
 };

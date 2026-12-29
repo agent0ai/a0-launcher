@@ -33,11 +33,17 @@ test('Instance appearance defaults to Favicon alongside 14 bounded custom icons'
   assert.equal(instanceIconName('not-an-icon'), 'language');
 });
 
-test('attached and detached tabs share Colour/Icon selection', async () => {
+test('attached and detached tabs share the colour and icon picker', async () => {
   const [tabs, detached] = await Promise.all([
     readFile(new URL('./instance-tabs/instance-tabs.js', import.meta.url), 'utf8'),
     readFile(new URL('./instance-tabs/detached.js', import.meta.url), 'utf8')
   ]);
   assert.match(tabs, /openInstanceAppearanceDialog/);
   assert.match(detached, /openInstanceAppearanceDialog/);
+  // A tab stays neutral: only a chosen colour reaches it, on the icon alone.
+  for (const source of [tabs, detached]) {
+    assert.match(source, /instanceColorTone\(tab\??\.color\)/);
+    assert.match(source, /icon\.style\.color = /);
+    assert.doesNotMatch(source, /toneForSeed|backgroundColor|--dm-version/);
+  }
 });

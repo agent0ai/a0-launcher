@@ -1,192 +1,99 @@
 <body>
   <section class="section sv-card dm-settings-page">
-    <div class="sv-card-head sv-card-head-row">
-      <div>
-        <h2 class="section-title sv-section-heading">Settings</h2>
-        <div class="sv-subtitle">Launcher preferences and defaults</div>
-      </div>
+    <div class="sv-card-head">
+      <h2 class="section-title sv-section-heading">Settings</h2>
+      <button id="saveSettingsBtn" class="button confirm" type="button" disabled>Save changes</button>
     </div>
 
     <div class="dm-settings-tabs" role="tablist" aria-label="Settings">
-      <button id="settingsTabPorts" class="dm-settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsPanelPorts" data-settings-tab="ports">
-        <span class="material-symbols-outlined" aria-hidden="true">lan</span>
-        <span>Ports</span>
-      </button>
-      <button id="settingsTabWorkspace" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelWorkspace" data-settings-tab="workspace">
-        <span class="material-symbols-outlined" aria-hidden="true">folder</span>
-        <span>Workspace</span>
-      </button>
-      <button id="settingsTabDefaults" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelDefaults" data-settings-tab="defaults">
-        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
-        <span>Instance defaults</span>
-      </button>
-      <button id="settingsTabA0Tag" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelA0Tag" data-settings-tab="a0-tag">
-        <span class="material-symbols-outlined" aria-hidden="true">alternate_email</span>
-        <span>A0 Tag</span>
-      </button>
-      <button id="settingsTabStartup" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelStartup" data-settings-tab="startup">
-        <span class="material-symbols-outlined" aria-hidden="true">history</span>
-        <span>Startup</span>
-      </button>
+      <button id="settingsTabPorts" class="dm-settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsPanelPorts" data-settings-tab="ports">Ports</button>
+      <button id="settingsTabWorkspace" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelWorkspace" data-settings-tab="workspace">Workspace</button>
+      <button id="settingsTabDefaults" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelDefaults" data-settings-tab="defaults">Instance defaults</button>
+      <button id="settingsTabA0Tag" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelA0Tag" data-settings-tab="a0-tag">A0 Tag</button>
+      <button id="settingsTabStartup" class="dm-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelStartup" data-settings-tab="startup">Startup</button>
     </div>
 
     <div class="dm-settings-tab-panels">
       <section id="settingsPanelPorts" class="dm-settings-tab-panel is-active" role="tabpanel" aria-labelledby="settingsTabPorts" data-settings-panel="ports">
-        <div class="dm-settings-panel-head">
-          <div>
-            <h3 class="dm-settings-title">Port defaults</h3>
-            <div class="sv-subtitle">Starting host ports for new local Instances</div>
-          </div>
+        <div class="dm-form-row">
+          <label for="uiPortInput">UI port<small>New Instances take the first free port from here. Existing ones keep theirs.</small></label>
+          <input id="uiPortInput" class="dm-text-input" type="number" min="1024" max="65535" placeholder="8080">
         </div>
-        <div class="sv-settings-grid">
-          <div class="sv-settings-row">
-            <label class="sv-settings-label" for="uiPortInput">UI port</label>
-            <div class="sv-settings-field">
-              <input id="uiPortInput" class="sv-input" type="number" min="1024" max="65535" placeholder="e.g. 8080">
-              <span class="sv-settings-hint">Preferred starting host port for the web UI. Existing Instances keep their assigned port.</span>
-            </div>
-          </div>
-          <div class="sv-settings-row">
-            <label class="sv-settings-label" for="sshPortInput">SSH port</label>
-            <div class="sv-settings-field">
-              <input id="sshPortInput" class="sv-input" type="number" min="1024" max="65535" placeholder="e.g. 2222">
-              <span class="sv-settings-hint">Preferred starting host port when the image exposes SSH. Not every container does.</span>
-            </div>
-          </div>
+        <div class="dm-form-row">
+          <label for="sshPortInput">SSH port<small>Used only when the image offers SSH.</small></label>
+          <input id="sshPortInput" class="dm-text-input" type="number" min="1024" max="65535" placeholder="2222">
         </div>
       </section>
 
       <section id="settingsPanelWorkspace" class="dm-settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabWorkspace" data-settings-panel="workspace" hidden>
-        <div class="dm-settings-panel-head">
-          <div>
-            <h3 class="dm-settings-title">Workspace storage</h3>
-            <div class="sv-subtitle">Default workspace location for new local Instances</div>
-          </div>
+        <div class="dm-form-row">
+          <label for="workspaceStorageMode">Keep workspaces in<small>Applies to new local Instances.</small></label>
+          <select id="workspaceStorageMode" class="dm-select">
+            <option value="host_directory">A folder on this computer</option>
+            <option value="named_volume">A Docker volume</option>
+          </select>
         </div>
-        <div class="sv-settings-grid">
-          <div class="sv-settings-row">
-            <label class="sv-settings-label" for="workspaceStorageMode">Workspace mode</label>
-            <div class="sv-settings-field">
-              <select id="workspaceStorageMode" class="sv-select">
-                <option value="host_directory">Host directory</option>
-                <option value="named_volume">Named Docker volume</option>
-              </select>
-            </div>
-          </div>
-          <div id="workspaceHostRootRow" class="sv-settings-row">
-            <label class="sv-settings-label" for="workspaceHostRoot">Host folder</label>
-            <div class="sv-settings-field">
-              <input id="workspaceHostRoot" class="sv-input" type="text" autocomplete="off" placeholder="~/agent-zero">
-              <span class="sv-settings-hint">Parent folder for per-Instance workspaces.</span>
-            </div>
-          </div>
-          <div id="workspaceHostPathModeRow" class="sv-settings-row">
-            <label class="sv-settings-label" for="workspaceHostPathMode">Folder mapping</label>
-            <div class="sv-settings-field">
-              <select id="workspaceHostPathMode" class="sv-select">
-                <option value="per_instance">Separate folder per Instance</option>
-                <option value="exact">Use this folder directly</option>
-              </select>
-              <span class="sv-settings-hint">Direct mapping mounts the chosen folder itself at /a0/usr.</span>
-            </div>
-          </div>
-          <div id="workspaceVolumePrefixRow" class="sv-settings-row" hidden>
-            <label class="sv-settings-label" for="workspaceVolumePrefix">Volume prefix</label>
-            <div class="sv-settings-field">
-              <input id="workspaceVolumePrefix" class="sv-input" type="text" autocomplete="off" placeholder="a0-launcher">
-              <span class="sv-settings-hint">Prefix for new named Docker volumes.</span>
-            </div>
-          </div>
+        <div id="workspaceHostRootRow" class="dm-form-row">
+          <label for="workspaceHostRoot">Folder</label>
+          <input id="workspaceHostRoot" class="dm-text-input" type="text" autocomplete="off" placeholder="~/agent-zero">
+        </div>
+        <div id="workspaceHostPathModeRow" class="dm-form-row">
+          <label for="workspaceHostPathMode">Folder use</label>
+          <select id="workspaceHostPathMode" class="dm-select">
+            <option value="per_instance">A subfolder for each Instance</option>
+            <option value="exact">The folder itself</option>
+          </select>
+        </div>
+        <div id="workspaceVolumePrefixRow" class="dm-form-row" hidden>
+          <label for="workspaceVolumePrefix">Volume prefix<small>New volume names start with this.</small></label>
+          <input id="workspaceVolumePrefix" class="dm-text-input" type="text" autocomplete="off" placeholder="a0-launcher">
         </div>
       </section>
 
       <section id="settingsPanelDefaults" class="dm-settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabDefaults" data-settings-panel="defaults" hidden>
-        <div class="dm-settings-panel-head">
-          <div>
-            <h3 class="dm-settings-title">Instance defaults</h3>
-            <div class="sv-subtitle">Preferred setup for new Instances</div>
-          </div>
-        </div>
-        <div id="settingsHostAccessDefaults" class="dm-field dm-settings-host-access"></div>
-        <div class="dm-field dm-model-defaults dm-settings-model-defaults">
-          <div class="dm-field-label">Main and Utility</div>
-          <div id="settingsPrimaryModels" class="dm-model-grid"></div>
-          <div class="dm-field-hint">Saved on this computer and applied when you run a new Agent Zero Instance.</div>
-        </div>
-        <details class="dm-advanced dm-settings-advanced">
-          <summary>Advanced</summary>
-          <div class="dm-advanced-body">
-            <div class="dm-field dm-model-defaults">
-              <div class="dm-field-label">Embedding model</div>
-              <div id="settingsAdvancedModels" class="dm-model-grid"></div>
-            </div>
-          </div>
-        </details>
+        <div id="settingsHostAccessDefaults" class="dm-settings-host-access"></div>
+        <h3 class="dm-group-title">Models</h3>
+        <div id="settingsModels"></div>
       </section>
 
       <section id="settingsPanelA0Tag" class="dm-settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabA0Tag" data-settings-panel="a0-tag" hidden>
-        <div class="dm-settings-panel-head">
-          <div>
-            <h3 class="dm-settings-title">A0 Tag</h3>
-            <div class="sv-subtitle">Summon Agent Zero from any app or anywhere on your computer</div>
-          </div>
-        </div>
         <label class="dm-host-access-switch-line" for="a0TagEnabled">
           <span>
             <strong>Enable A0 Tag</strong>
-            <small>Use @a0 or @a0.profile for inline responses, or press the shortcut anywhere to open the command palette. The selected Instance must stay open in Launcher.</small>
+            <small>Write @a0 and a request in any app, then press the shortcut to replace it with the answer. Elsewhere, the shortcut opens the command palette.</small>
           </span>
           <span class="dm-host-access-switch">
             <input id="a0TagEnabled" type="checkbox">
             <span class="dm-host-access-toggler" aria-hidden="true"></span>
           </span>
         </label>
-        <div class="sv-settings-grid">
-          <div class="sv-settings-row">
-            <label class="sv-settings-label" for="a0TagInstance">Agent Zero Instance</label>
-            <div class="sv-settings-field">
-              <select id="a0TagInstance" class="sv-select">
-                <option value="">Choose an Instance</option>
-              </select>
-              <span class="sv-settings-hint">A0 Tag uses this exact Instance and its existing Host access permissions. It never falls back to another one.</span>
-            </div>
-          </div>
-          <div class="sv-settings-row">
-            <label class="sv-settings-label" for="a0TagProfile">Default profile</label>
-            <div class="sv-settings-field">
-              <select id="a0TagProfile" class="sv-select">
-                <option value="">Open the selected Instance to load profiles</option>
-              </select>
-              <span class="sv-settings-hint">@a0 uses this profile. @a0.profile or the command palette can select another profile for one invocation.</span>
-            </div>
-          </div>
-          <div class="sv-settings-row">
-            <div class="sv-settings-label">Shortcut</div>
-            <div class="sv-settings-field">
-              <kbd class="dm-a0-tag-shortcut">Ctrl/⌘ + Shift + Enter</kbd>
-              <span class="sv-settings-hint">Fixed for the first release. It uses a safe inline tag when available and opens the composer otherwise; A0 Tag never watches what you type.</span>
-            </div>
-          </div>
-          <div class="sv-settings-row">
-            <div class="sv-settings-label">Status</div>
-            <div class="sv-settings-field">
-              <span id="a0TagStatus" class="dm-a0-tag-status" role="status" aria-live="polite">Disabled</span>
-            </div>
-          </div>
+        <div class="dm-form-row">
+          <label for="a0TagInstance">Instance<small>Must stay open in the Launcher. A0 Tag uses its Host access permissions.</small></label>
+          <select id="a0TagInstance" class="dm-select">
+            <option value="">Choose an Instance</option>
+          </select>
+        </div>
+        <div class="dm-form-row">
+          <label for="a0TagProfile">Default profile<small>Write @a0.profile to use another one once.</small></label>
+          <select id="a0TagProfile" class="dm-select">
+            <option value="">Open the selected Instance to load profiles</option>
+          </select>
+        </div>
+        <div class="dm-form-row">
+          <div>Shortcut<small>A0 Tag never watches what you type.</small></div>
+          <kbd class="dm-a0-tag-shortcut">Ctrl/⌘ + Shift + Enter</kbd>
+        </div>
+        <div class="dm-form-row">
+          <div>Status</div>
+          <span id="a0TagStatus" class="dm-a0-tag-status" role="status" aria-live="polite">Disabled</span>
         </div>
       </section>
 
       <section id="settingsPanelStartup" class="dm-settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabStartup" data-settings-panel="startup" hidden>
-        <div class="dm-settings-panel-head">
-          <div>
-            <h3 class="dm-settings-title">Startup</h3>
-            <div class="sv-subtitle">What the Launcher opens when it starts</div>
-          </div>
-        </div>
         <label class="dm-host-access-switch-line" for="restoreInstanceTabs">
           <span>
             <strong>Reopen tabs at launch</strong>
-            <small>Open the Instance tabs from your last session, in the same order. Stopped or unreachable Instances are skipped.</small>
+            <small>Same tabs, same order. Stopped or unreachable Instances are skipped.</small>
           </span>
           <span class="dm-host-access-switch">
             <input id="restoreInstanceTabs" type="checkbox" checked>
@@ -194,13 +101,6 @@
           </span>
         </label>
       </section>
-    </div>
-
-    <div class="dm-settings-actions dm-settings-save">
-      <button id="saveSettingsBtn" class="button confirm" type="button">
-        <span class="material-symbols-outlined" aria-hidden="true">save</span>
-        <span>Save settings</span>
-      </button>
     </div>
   </section>
 

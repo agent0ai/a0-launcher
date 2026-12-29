@@ -1,14 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { versionVisualLabel } from '../card-visuals.js';
 
 globalThis.document = {
+  createElement: (tag) => {
+    const element = {
+      tagName: tag.toUpperCase(),
+      children: [],
+      className: '',
+      textContent: '',
+      style: { setProperty: (name, value) => { element.style[name] = String(value); } },
+      classList: { add: (name) => { element.className += ` ${name}`; } },
+      append: (...children) => { element.children.push(...children); },
+      appendChild: (child) => { element.children.push(child); return child; },
+      setAttribute: (name, value) => { element[name] = String(value); },
+      addEventListener: () => {}
+    };
+    return element;
+  },
   getElementById: () => null
 };
 
+let renderVersions = null;
 globalThis.window = {
   __dmLastState: null,
-  addEventListener: () => {},
+  addEventListener: (type, listener) => { if (type === 'dm:state') renderVersions = listener; },
   dockerManagerActions: {}
 };
 
@@ -19,12 +34,12 @@ const {
   canRemoveEntry,
   defaultInstanceName,
   displayDateForEntry,
+  entryFacts,
   filterInstallEntries,
   installCardsRenderKey,
   isInstalledEntry,
   normalizeVersionEntries,
-  metaPartsForEntry,
-  releaseMatchBadgeLabel,
+  renderEntryCard,
   statusForEntry
 } = await import('./official-versions.js');
 
@@ -156,11 +171,6 @@ test('default run names avoid existing random pairs', () => {
   assert.equal(name, 'brave-bohr');
 });
 
-test('release match badge labels omit leading v', () => {
-  assert.equal(releaseMatchBadgeLabel('v1.20'), '1.20');
-  assert.equal(releaseMatchBadgeLabel('ready'), 'ready');
-});
-
 test('channel version cards date the published image from channel metadata or matched releases', () => {
   const entries = [
     { tag: 'latest', title: 'latest', matchedReleaseTag: 'v2.0' },
@@ -200,22 +210,70 @@ test('an installed image shows its own date, never that of a newer one', () => {
   assert.equal(displayDateForEntry({ ...v3, builtAt: null, availability: 'installing' }).value, channel.updatedAt, 'a first download shows what is coming');
 });
 
-test('channel version card meta keeps only date and size', () => {
-  const updatedAt = '2026-06-25T12:44:56.141Z';
-  const entries = [
-    {
-      tag: 'ready',
-      title: 'ready',
-      updatedAt,
-      sizeBytes: 12348030976,
-      matchHint: 'Differs from published ready',
-      digestHint: 'Published: 648b9703656b / Local: dea8d7301edd'
-    }
-  ];
+const shortDate = (value) => new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
-  assert.deepEqual(metaPartsForEntry(entries[0], entries), [
-    `Released ${new Date(updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`,
-    '11.5 GB'
+test('a version card says each fact once and leaves digests out', () => {
+  const updatedAt = '2026-06-25T12:44:56.141Z';
+  const ready = {
+    tag: 'ready',
+    title: 'ready',
+    updatedAt,
+    sizeBytes: 12348030976,
+    matchHint: 'Differs from published ready',
+    digestHint: 'Published: 648b9703656b / Local: dea8d7301edd'
+  };
+
+  assert.deepEqual(entryFacts(ready, [ready]), { note: '', date: `Released ${shortDate(updatedAt)}`, size: '11.5 GB' });
+  assert.equal(entryFacts({ tag: 'latest', publishedReleaseTag: 'v2.16' }).note, '2.16');
+  assert.equal(entryFacts({ tag: 'latest', matchedReleaseTag: 'v2.15', publishedReleaseTag: 'v2.16' }).note, '2.15', 'an installed channel names what is installed');
+  assert.equal(entryFacts({ tag: 'latest', availability: 'installed', publishedReleaseTag: 'v2.16' }).note, '', 'an older copy does not claim the newest release');
+  assert.equal(entryFacts({ tag: 'v3' }).note, 'testing');
+  assert.equal(entryFacts({ tag: 'v2.16', badges: ['latest'] }).note, 'latest');
+  assert.equal(entryFacts({ tag: 'dev', category: 'local_build' }).note, 'local build');
+});
+
+test('a version is a card: its name as artwork, its date and size, then status, main action, and Remove', () => {
+  const builtAt = '2026-12-12T18:11:26.000Z';
+  const v3 = { tag: 'v3', title: 'v3', category: 'official_release', availability: 'installed', builtAt, sizeBytes: 2098709381 };
+  const card = renderEntryCard(v3, { dockerAvailable: true });
+  const [visual, body, footer] = card.children;
+  const [status, actions] = footer.children;
+
+  assert.equal(card.className, 'dm-card');
+  assert.equal(card['aria-label'], 'v3, testing');
+  assert.equal(visual.className, 'dm-card-visual dm-card-version-visual');
+  assert.deepEqual([visual.children[0].children.join(''), visual.children[1].textContent], ['v3', 'testing']);
+  assert.deepEqual(body.children[0].children.map((fact) => fact.textContent), [`Released ${shortDate(builtAt)}`, '2.0 GB']);
+  assert.equal(status.textContent, 'Installed');
+  assert.deepEqual(actions.children.map((button) => [button.textContent || button['aria-label'], button.className]), [
+    ['Run', 'button confirm'],
+    ['Remove v3 version', 'button cancel dm-icon-button']
+  ]);
+
+  const [notReady, noActions] = renderEntryCard({ tag: 'v2.17', title: '2.17', availability: 'available', installability: 'not_yet_available' }, { dockerAvailable: true }).children[2].children;
+  assert.equal(notReady.textContent, 'Not ready');
+  assert.equal(noActions.children.length, 0);
+});
+
+test('the main images stand apart: their cards first, then one group per series, then local builds', (t) => {
+  const list = document.createElement('div');
+  t.mock.method(document, 'getElementById', (id) => (id === 'officialList' ? list : null));
+  renderVersions({ detail: { stateLoaded: true, versions: [
+    { id: 'my-build', category: 'local_build', availability: 'installed' },
+    { id: 'v1.20', displayVersion: '1.20' },
+    { id: 'v3' },
+    { id: 'v2.16', displayVersion: '2.16', channelBadges: ['latest'] },
+    { id: 'latest', publishedReleaseTag: 'v2.16' }
+  ] } });
+
+  const names = (grid) => grid.children.map((card) => card['aria-label']);
+  assert.deepEqual(list.children.map((section) => section.tagName === 'DETAILS'
+    ? [...section.children[0].children.map((part) => part.textContent), ...names(section.children[1])]
+    : names(section)), [
+    ['latest, 2.16', 'v3, testing'],
+    ['2.x', '1 version', '2.16, latest'],
+    ['1.x', '1 version', '1.20'],
+    ['my-build, local build']
   ]);
 });
 
@@ -232,8 +290,6 @@ test('version catalog pins v3 and collapses numbered version groups by default',
 
   assert.deepEqual(model.channels.map((entry) => entry.tag), ['latest', 'ready', 'v3']);
   assert.equal(actionForEntry(model.channels[2], { dockerAvailable: true }).label, 'Install');
-  assert.equal(versionVisualLabel(model.channels[2].title), 'v3');
-  assert.equal(versionVisualLabel('v3.1'), '3.1');
   assert.deepEqual(model.groups.map((group) => group.major), [2, 1, 0]);
   assert.deepEqual(model.groups.map((group) => group.defaultOpen), [false, false, false]);
   assert.deepEqual(model.groups[1].entries.map((entry) => entry.tag), ['v1.20', 'v1.19']);

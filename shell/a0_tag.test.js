@@ -678,7 +678,7 @@ test('overlay accepts only its two exact shell intents and renders model text vi
   assert.match(styles, /a0-tag-microphone/);
   assert.match(styles, /align-content: center/);
   assert.match(styles, /background: color-mix\(in srgb, var\(--color-panel\) 72%, var\(--color-background\) 28%\)/);
-  assert.match(styles, /background: #4248f1/);
+  assert.match(styles, /\.a0-tag-submit\s*\{[^}]*background: var\(--color-highlight\)/s);
   assert.match(styles, /\.a0-tag-attachment-menu\s*\{[^}]*position: absolute;[^}]*bottom: 100%;[^}]*margin-bottom: 0\.25rem;/s);
   assert.doesNotMatch(styles, /a0-tag-microphone\[data-active="true"\][^{]*\{[^}]*color-mix/s);
   assert.doesNotMatch(styles, /a0-tag-scope/);

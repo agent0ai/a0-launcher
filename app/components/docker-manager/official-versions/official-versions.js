@@ -43,7 +43,7 @@ function filterInstallEntries(entries, filter = "all") {
   return source.filter((entry) => isInstalledEntry(entry));
 }
 
-function releaseMatchBadgeLabel(tag) {
+function releaseLabel(tag) {
   return String(tag || "").trim().replace(/^v(?=\d)/i, "");
 }
 
@@ -107,18 +107,20 @@ function displayDateForEntry(entry, entries = []) {
   return value ? { label: "Released", value } : null;
 }
 
-function metaPartsForEntry(entry, entries = []) {
-  const parts = [];
+// What a card says beside the name: which release or kind of build it is, then its date and size.
+function entryFacts(entry, entries = []) {
+  let note = "";
+  if (entry?.tag === "v3") note = "testing";
+  // An older copy must not claim the newest release.
+  else if (isVisibleChannelEntry(entry)) note = releaseLabel(entry.matchedReleaseTag || (canRemoveEntry(entry) ? "" : entry.publishedReleaseTag));
+  else if (entry?.category === "local_build") note = "local build";
+  else note = (entry?.badges || []).join(", ");
   const date = displayDateForEntry(entry, entries);
-  if (date?.value) parts.push(`${date.label} ${fmtDate(date.value)}`);
-  if (entry?.sizeBytes) parts.push(fmtSize(entry.sizeBytes));
-
-  if (isVisibleChannelEntry(entry)) return parts;
-
-  if (entry?.imageRef) parts.unshift(entry.imageRef);
-  if (entry?.matchHint) parts.push(entry.matchHint);
-  if (entry?.digestHint) parts.push(entry.digestHint);
-  return parts;
+  return {
+    note,
+    date: date ? `${date.label} ${fmtDate(date.value)}` : "",
+    size: fmtSize(entry?.sizeBytes)
+  };
 }
 
 function buildInstallCatalogModel(entries) {
@@ -176,10 +178,8 @@ function normalizeVersionEntries(state) {
     activeState: v?.activeState || null,
     publishedAt: v?.publishedAt || null,
     sizeBytes: v?.sizeBytes || null,
-    matchHint: v?.matchHint || "",
     matchedReleaseTag: v?.matchedReleaseTag || "",
     publishedReleaseTag: v?.publishedReleaseTag || "",
-    digestHint: v?.digestHint || "",
     differsFromPublished: !!v?.differsFromPublished,
     updatedAt: v?.updatedAt || null,
     builtAt: builtAt.get(v?.id) || null
@@ -308,78 +308,46 @@ function bindInstallFilterControls() {
   });
 }
 
+function textSpan(className, text) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
 function renderEntryCard(entry, state, entries) {
+  const facts = entryFacts(entry, entries);
   const card = document.createElement("div");
   card.className = "dm-card";
-
-  const visual = createVersionVisual(entry.title || entry.tag, { seed: entry.tag || entry.title });
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", [entry.title, facts.note].filter(Boolean).join(", "));
 
   const body = document.createElement("div");
   body.className = "dm-card-body";
-  const title = document.createElement("div");
-  title.className = "dm-card-title";
-  title.textContent = entry.tag === "v3" ? "v3 - testing" : entry.title;
-  for (const badgeName of entry.badges || []) {
-    const badge = document.createElement("span");
-    badge.className = `badge badge-${badgeName}`;
-    badge.textContent = badgeName;
-    title.appendChild(badge);
-  }
-  if (entry.category === "local_build") {
-    const badge = document.createElement("span");
-    badge.className = "badge badge-canonical";
-    badge.textContent = "local";
-    title.appendChild(badge);
-  }
-  if (isVisibleChannelEntry(entry) && entry.matchedReleaseTag) {
-    const badge = document.createElement("span");
-    badge.className = "badge badge-release-match";
-    badge.textContent = releaseMatchBadgeLabel(entry.matchedReleaseTag);
-    title.appendChild(badge);
-  }
-  if (!title.children.length && title.textContent === visual.textContent) {
-    title.classList.add("is-redundant");
-  }
-  body.appendChild(title);
-
   const meta = document.createElement("div");
-  meta.className = "dm-card-meta";
-  const parts = metaPartsForEntry(entry, entries);
-  meta.textContent = parts.join(" · ");
+  meta.className = "dm-card-meta dm-card-facts";
+  meta.append(...[facts.date, facts.size].filter(Boolean).map((text) => textSpan("", text)));
   body.appendChild(meta);
 
   const footer = document.createElement("div");
   footer.className = "dm-card-footer";
-
   const status = statusForEntry(entry);
-  if (status) {
-    const statusEl = document.createElement("span");
-    statusEl.className = "status";
-    statusEl.classList.add(status.className);
-    statusEl.textContent = status.label;
-    footer.appendChild(statusEl);
-  }
-
   const actions = document.createElement("div");
   actions.className = "dm-card-actions";
-
-  const cardActions = actionsForEntry(entry, state) || [];
-  for (const action of cardActions) {
+  for (const action of actionsForEntry(entry, state).filter((item) => !item.disabled)) {
     const actionBtn = document.createElement("button");
     actionBtn.className = action.className;
     actionBtn.type = "button";
     actionBtn.textContent = action.label;
-    actionBtn.disabled = !!action.disabled;
     actionBtn.addEventListener("click", action.handler);
     actions.appendChild(actionBtn);
   }
-
   if (canRemoveEntry(entry)) {
     const removeBtn = document.createElement("button");
     removeBtn.className = "button cancel dm-icon-button";
     removeBtn.type = "button";
     removeBtn.title = "Remove version";
-    removeBtn.setAttribute("aria-label", `Remove ${entry.title || entry.tag} version`);
+    removeBtn.setAttribute("aria-label", `Remove ${entry.title} version`);
     removeBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
     removeBtn.addEventListener("click", () => {
       if (!confirmRemoveInstall(entry)) return;
@@ -387,58 +355,41 @@ function renderEntryCard(entry, state, entries) {
     });
     actions.appendChild(removeBtn);
   }
+  footer.append(textSpan(`status ${status.className}`, status.label), actions);
 
-  footer.appendChild(actions);
-
-  card.appendChild(visual);
-  card.appendChild(body);
-  card.appendChild(footer);
+  const visual = createVersionVisual(entry.title, { seed: entry.tag, note: facts.note });
+  // Only a local build can have a name too long to show whole.
+  if (entry.category === "local_build") visual.title = entry.title;
+  card.append(visual, body, footer);
   return card;
+}
+
+function renderCardGrid(cards, state, entries) {
+  const grid = document.createElement("div");
+  grid.className = "dm-cards-grid";
+  grid.append(...cards.map((entry) => renderEntryCard(entry, state, entries)));
+  return grid;
 }
 
 function appendVersionGroup(list, group, state, entries) {
   const key = `major:${group.major}`;
   const details = document.createElement("details");
-  details.className = "dm-version-group";
+  details.className = "dm-row-group dm-version-group";
   const storedOpen = versionGroupOpenState.get(key);
   details.open = typeof storedOpen === "boolean" ? storedOpen : group.defaultOpen;
 
   const summary = document.createElement("summary");
-  summary.className = "dm-version-group-summary";
-
-  const title = document.createElement("span");
-  title.className = "dm-version-group-title";
-  title.textContent = group.title;
-  summary.appendChild(title);
-
-  const count = document.createElement("span");
-  count.className = "dm-version-group-count";
-  count.textContent = `${group.entries.length} ${group.entries.length === 1 ? "version" : "versions"}`;
-  summary.appendChild(count);
-
-  const icon = document.createElement("span");
-  icon.className = "material-symbols-outlined dm-version-group-icon";
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = "expand_more";
-  summary.appendChild(icon);
-
-  const groupGrid = document.createElement("div");
-  groupGrid.className = "dm-cards-grid dm-version-group-grid";
-  for (const entry of group.entries) {
-    groupGrid.appendChild(renderEntryCard(entry, state, entries));
-  }
+  const count = `${group.entries.length} ${group.entries.length === 1 ? "version" : "versions"}`;
+  summary.append(textSpan("dm-version-group-title", group.title), textSpan("dm-version-group-count", count));
 
   details.addEventListener("toggle", () => {
     versionGroupOpenState.set(key, details.open);
   });
-
-  details.appendChild(summary);
-  details.appendChild(groupGrid);
+  details.append(summary, renderCardGrid(group.entries, state, entries));
   list.appendChild(details);
 }
 
 function render(state) {
-  const subtitle = byId("officialSubtitle");
   const list = byId("officialList");
   if (!list) return;
   const renderKey = installCardsRenderKey(state);
@@ -451,25 +402,14 @@ function render(state) {
   const allEntries = orderedEntries(normalizeVersionEntries(state).filter((entry) => !isHiddenEntry(entry)));
   const filteredEntries = filterInstallEntries(allEntries, currentInstallFilter);
   const catalog = buildInstallCatalogModel(filteredEntries);
-  const entries = catalog.entries;
-  const installedCount = allEntries.filter((entry) => isInstalledEntry(entry)).length;
-  const availableCount = allEntries.filter((entry) => entry.availability === "available").length;
   const awaitingFirstInventory = isAwaitingFirstInventory(state, allEntries);
-  if (subtitle) {
-    subtitle.textContent = awaitingFirstInventory
-      ? "Checking versions..."
-      : allEntries.length
-      ? `${installedCount} installed, ${availableCount} available`
-      : "0 versions detected";
-  }
-
   list.innerHTML = "";
   if (awaitingFirstInventory) {
-    list.innerHTML = '<div class="dm-empty">Checking Agent Zero releases...</div>';
+    list.innerHTML = '<div class="dm-empty">Checking Agent Zero releases…</div>';
     return;
   }
 
-  if (!entries.length) {
+  if (!filteredEntries.length) {
     const empty = document.createElement("div");
     empty.className = "dm-empty";
     empty.textContent = "No versions installed yet.";
@@ -486,17 +426,11 @@ function render(state) {
     return;
   }
 
-  for (const entry of catalog.channels) {
-    list.appendChild(renderEntryCard(entry, state, entries));
-  }
-
+  if (catalog.channels.length) list.appendChild(renderCardGrid(catalog.channels, state, allEntries));
   for (const group of catalog.groups) {
-    appendVersionGroup(list, group, state, entries);
+    appendVersionGroup(list, group, state, allEntries);
   }
-
-  for (const entry of catalog.other) {
-    list.appendChild(renderEntryCard(entry, state, entries));
-  }
+  if (catalog.other.length) list.appendChild(renderCardGrid(catalog.other, state, allEntries));
 }
 
 export {
@@ -506,12 +440,12 @@ export {
   canRemoveEntry,
   defaultInstanceName,
   displayDateForEntry,
+  entryFacts,
   filterInstallEntries,
   installCardsRenderKey,
   isInstalledEntry,
-  metaPartsForEntry,
   normalizeVersionEntries,
-  releaseMatchBadgeLabel,
+  renderEntryCard,
   statusForEntry
 };
 

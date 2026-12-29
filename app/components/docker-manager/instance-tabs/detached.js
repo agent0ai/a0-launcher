@@ -1,6 +1,7 @@
-import { instanceColorTone, createInstanceIcon } from "../card-visuals.js";
+import { createInstanceIcon, instanceColorTone } from "../card-visuals.js";
 import { openHostAccessDialog } from "../host-access-dialog.js";
 import { openInstanceAppearanceDialog } from "../instance-appearance-dialog.js";
+import { bindDialogEscape } from "../component-utils.js";
 
 const api = window.dockerManagerAPI;
 const tabId = new URLSearchParams(window.location.search).get("tabId") || "";
@@ -33,16 +34,10 @@ function render(snapshot) {
   start.disabled = !tab.canReload;
   document.getElementById("detachedInstanceLoading")?.classList.toggle("hidden", !tab.loading || tab.canReload);
   if (icon) {
-    icon.title = `Change ${title} Colour/Icon`;
+    icon.title = `Change colour and icon of ${title}`;
     icon.setAttribute("aria-label", icon.title);
     icon.replaceChildren(createInstanceIcon(tab));
-    icon.style.removeProperty("color");
-    icon.style.removeProperty("background-color");
-    const tone = instanceColorTone(tab.color);
-    if (tone && !tab.loading) {
-      icon.style.color = tone.fg;
-      if (icon.querySelector("img")) icon.style.backgroundColor = tone.bg;
-    }
+    icon.style.color = (!tab.loading && instanceColorTone(tab.color)?.fg) || "";
   }
   if (host) {
     host.classList.toggle("connected", state === "connected");
@@ -87,7 +82,7 @@ document.getElementById("detachedInstanceIcon")?.addEventListener("click", () =>
   if (!tab) return;
   const title = tab.title || "Agent Zero";
   openInstanceAppearanceDialog({
-    title: `${title} Colour/Icon`,
+    title: `Colour and icon of ${title}`,
     currentColor: tab.color || "",
     currentIcon: tab.icon || "",
     favicon: tab.favicon,
@@ -102,6 +97,7 @@ start.addEventListener("click", () => api?.navigateInstanceTab?.(tabId, "start")
 document.getElementById("detachedReload")?.addEventListener("click", () => api?.reloadInstanceTab?.(tabId));
 document.getElementById("detachedReattach")?.addEventListener("click", () => api?.reattachInstanceTab?.(tabId));
 
+bindDialogEscape();
 api?.onInstanceTabsChange?.(render);
 api?.getInstanceTabs?.().then((snapshot) => {
   if (!isError(snapshot)) render(snapshot);

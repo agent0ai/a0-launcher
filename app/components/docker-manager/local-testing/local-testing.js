@@ -5,7 +5,8 @@ import {
   createLocalInstanceButtonModel,
   openCreateLocalInstanceDialog
 } from "../run-instance-dialog.js";
-import { byId, closeDialog, escapeHtml } from "../component-utils.js";
+import { byId, closeDialog, dialogCloseHtml, escapeHtml } from "../component-utils.js";
+import { createLiveSymbol } from "../live-symbol.js";
 import { backgroundOperationForContainer, backgroundOperationLabel, progressPresentedAsToast } from "../progress-eta.js";
 import { isVisibleChannelEntry } from "../release-entries.js";
 
@@ -146,23 +147,36 @@ function instanceUpdateModel(c, state = {}) {
   };
 }
 
-function instanceVisualBadge(c) {
+// What the Instance runs, said once: its version, and the branch when that adds something.
+function instanceVersionModel(c) {
+  const branch = runtimeBranch(c);
   const sourceVersion = releaseTagLabel(runtimeVersion(c));
-  if (sourceVersion) {
-    const branch = runtimeBranch(c);
-    return branch ? `${branch} · ${sourceVersion}` : sourceVersion;
-  }
+  if (sourceVersion) return { version: sourceVersion, branch };
   const sourceTag = releaseTagLabel(runtimeTag(c));
-  if (sourceTag) return sourceTag;
-  if (c?.isBackendImage === false) return imageTagForContainer(c);
+  if (sourceTag) return { version: sourceTag, branch: "" };
+  if (c?.isBackendImage === false) return { version: c?.imageRef || imageTagForContainer(c), branch: "" };
 
   const imageTag = imageTagForContainer(c);
   const matchedReleaseTag = releaseTagLabel(c?.matchedReleaseTag);
   if (isVisibleChannelEntry({ tag: imageTag, isBackendImage: c?.isBackendImage }) && matchedReleaseTag) {
-    return matchedReleaseTag;
+    return { version: matchedReleaseTag, branch: "" };
   }
-  if (isReleaseTag(imageTag)) return releaseTagLabel(imageTag);
-  return runtimeBranch(c) || imageTag;
+  if (isReleaseTag(imageTag)) return { version: releaseTagLabel(imageTag), branch: "" };
+  return { version: branch || imageTag, branch: "" };
+}
+
+// Docker writes "Exited (0) 3 weeks ago"; only the age means anything here.
+function lastRanText(instance) {
+  const age = String(instance?.status || "").match(/^Exited \(\d+\) (.+ ago)$/)?.[1];
+  return age ? `Last ran ${age.charAt(0).toLowerCase()}${age.slice(1)}` : "";
+}
+
+// Where it is, or when it last ran. Still a whole URL, so it can be copied.
+function createCardMeta(instance, url) {
+  const meta = document.createElement("div");
+  meta.className = "dm-card-meta";
+  meta.textContent = url ? url.replace(/\/$/, "") : lastRanText(instance);
+  return meta;
 }
 
 function dockerInstanceRuntimeSummary(c) {
@@ -204,8 +218,9 @@ function deleteInstanceStorageModel(instance = {}, state = {}) {
     canOpenStorage: !!hostPath,
     storageKind,
     storageValue: hostPath || volumeName,
-    keepLabel: storageKind === "folder" ? "Keep folder" : storageKind === "volume" ? "Keep volume" : "Delete",
-    deleteStorageLabel: storageKind === "folder" ? "Delete folder" : storageKind === "volume" ? "Delete volume" : "",
+    deleteStorageLabel: storageKind === "folder"
+      ? "Also delete its workspace folder"
+      : storageKind === "volume" ? "Also delete its storage volume" : "",
     openLabel: storageOpenButtonLabel(state?.runtime?.platform || state?.environment?.platform)
   };
 }
@@ -229,6 +244,8 @@ function localCardsRenderKey(state = {}) {
     remoteInstances: Array.isArray(state?.remoteInstances) ? state.remoteInstances : [],
     backgroundOperations: Array.isArray(state?.backgroundOperations) ? state.backgroundOperations : [],
     cli: state?.cli || null,
+    runtimeReady: localRuntimeReady(state),
+    runtimeStopped: runtimeStopped(state),
     blockingOperationRunning: isBlockingOperationRunning(state)
   });
 }
@@ -314,6 +331,14 @@ function bindOpenableCardHeader(header, onOpen, options = {}) {
   });
 }
 
+function localRuntimeReady(state = {}) {
+  return !!state?.dockerAvailable || state?.runtime?.state === "ready";
+}
+
+function runtimeStopped(state = {}) {
+  return !localRuntimeReady(state) && state?.runtime?.state === "engine_stopped";
+}
+
 function emptyInstancesStateModel(state = {}) {
   const containers = Array.isArray(state?.containers) ? state.containers : [];
   const remoteInstances = Array.isArray(state?.remoteInstances) ? state.remoteInstances : [];
@@ -321,10 +346,21 @@ function emptyInstancesStateModel(state = {}) {
   if (!state?.stateLoaded) {
     return {
       kind: "checking",
-      message: "Checking Instances..."
+      message: "Checking Instances…"
     };
   }
   const operationRunning = isBlockingOperationRunning(state);
+  if (!localRuntimeReady(state)) {
+    const stopped = runtimeStopped(state);
+    return {
+      kind: "runtime_setup",
+      title: stopped ? "The local runtime is stopped" : "No Instances yet",
+      detail: stopped ? "Start it to see the Instances on this computer." : "A local Instance needs a container runtime. A remote one does not.",
+      actionLabel: stopped ? "Start runtime" : "Runtime Setup",
+      disabled: operationRunning,
+      actionTitle: operationRunning ? "Another operation is running" : ""
+    };
+  }
   const createButton = createLocalInstanceButtonModel(state);
   return {
     kind: "create_local",
@@ -363,11 +399,13 @@ function renderEmptyInstances(list, state = {}) {
   action.type = "button";
   action.disabled = !!model.disabled;
   action.title = model.actionTitle;
-  action.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">add</span><span></span>';
-  action.querySelector("span:last-child").textContent = model.actionLabel;
+  const setupRuntime = model.kind === "runtime_setup";
+  action.textContent = model.actionLabel;
   action.addEventListener("click", () => {
-    openCreateLocalInstanceDialog(window.__dmLastState || state);
+    if (setupRuntime) window.dockerManagerActions?.openRuntimeSetup?.();
+    else openCreateLocalInstanceDialog(window.__dmLastState || state);
   });
+  content.appendChild(createLiveSymbol("dm-install-empty-symbol"));
   content.appendChild(title);
   content.appendChild(detail);
   content.appendChild(action);
@@ -379,63 +417,63 @@ function renderEmptyInstances(list, state = {}) {
 const CLONE_WORKSPACE_OPTIONS = Object.freeze([
   {
     id: "auth",
-    label: "Auth",
+    label: "Logins",
     detail: "Web login, root and RFC passwords."
   },
   {
     id: "secrets",
     label: "Secrets and API keys",
-    detail: "Provider keys, secrets.env and OAuth account state."
+    detail: "Provider keys, secrets, and connected accounts."
   },
   {
     id: "providers",
-    label: "Provider/model configuration",
-    detail: "Model presets and _model_config settings."
+    label: "Models",
+    detail: "Model presets and provider settings."
   },
   {
     id: "mcp",
-    label: "MCPs",
-    detail: "Client/server MCP settings and A2A toggle."
+    label: "MCP and A2A",
+    detail: "Client and server settings."
   },
   {
     id: "settings",
     label: "Settings and preferences",
-    detail: "Timezone, workdir and variables."
+    detail: "Timezone, workdir, and variables."
   },
   {
     id: "agents",
     label: "Agent profiles",
-    detail: "Files under /a0/usr/agents."
+    detail: "Your own agents."
   },
   {
     id: "chats",
     label: "Chats",
-    detail: "Saved conversations and message files."
+    detail: "Conversations and their files."
   },
   {
     id: "skills",
     label: "Skills",
-    detail: "Global user skills in /a0/usr/skills."
+    detail: "Your global skills."
   },
   {
     id: "plugins",
     label: "Plugins",
-    detail: "Custom plugin files except model and OAuth state."
+    detail: "Custom plugin files."
   },
   {
     id: "projects",
     label: "Projects",
-    detail: "Project folders, repositories and project metadata."
+    detail: "Folders and repositories."
   },
   {
     id: "memory",
     label: "Memory and knowledge",
-    detail: "Memory, knowledge, schedules and time travel data."
+    detail: "Also schedules and time travel data."
   },
   {
     id: "files",
     label: "Workspace files",
-    detail: "Workdir, uploads, downloads and API files."
+    detail: "Workdir, uploads, and downloads."
   }
 ]);
 
@@ -575,7 +613,8 @@ function positionCardMenu(menu) {
   const placement = computeCardMenuPlacement({
     triggerRect,
     popoverWidth: popoverRect.width || popover.scrollWidth || 0,
-    popoverHeight: popover.scrollHeight || popoverRect.height || 0,
+    // The scroll height leaves out the border, which would cost a needless scrollbar.
+    popoverHeight: (popover.scrollHeight || popoverRect.height || 0) + (popover.offsetHeight - popover.clientHeight || 0),
     viewportWidth,
     viewportHeight,
     headerHeight: tabStrip?.getBoundingClientRect().bottom || 0,
@@ -686,7 +725,8 @@ function menuButton(icon, label, onSelect, options = {}) {
   return button;
 }
 
-function createCardMenu(items) {
+// Items come in groups of related actions, with a hairline between groups.
+function createCardMenu(groups) {
   const menu = document.createElement("div");
   menu.className = "dm-card-menu";
 
@@ -713,7 +753,15 @@ function createCardMenu(items) {
   popover.className = "dm-card-menu-popover";
   popover.setAttribute("role", "menu");
   popover.addEventListener("click", (event) => event.stopPropagation());
-  items.filter(Boolean).forEach((item) => popover.appendChild(item));
+  groups.map((group) => group.filter(Boolean)).filter((group) => group.length).forEach((group, index) => {
+    if (index) {
+      const divider = document.createElement("div");
+      divider.className = "dm-card-menu-divider";
+      divider.setAttribute("role", "separator");
+      popover.appendChild(divider);
+    }
+    popover.append(...group);
+  });
 
   menu.appendChild(trigger);
   menu.appendChild(popover);
@@ -732,8 +780,8 @@ function openRenameInstanceDialog({ title, currentName, onRename }) {
   dialog.innerHTML = `
     <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="renameInstanceTitle">
       <div class="dm-dialog-header">
-        <h2 id="renameInstanceTitle" class="dm-dialog-title">${title || "Rename instance"}</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        <h2 id="renameInstanceTitle" class="dm-dialog-title">${title || "Rename Instance"}</h2>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
         <div class="dm-field">
@@ -762,7 +810,7 @@ function openRenameInstanceDialog({ title, currentName, onRename }) {
     event.preventDefault();
     const nextName = String(input?.value || "").trim();
     if (!nextName) {
-      window.toastFrontendError?.("Name is required.", "Agent Zero");
+      window.toastFrontendError?.("Enter a name.", "Agent Zero");
       input?.focus();
       return;
     }
@@ -791,26 +839,23 @@ function openInstanceCredentialsDialog({ displayName, credentials = null, onSave
   dialog.innerHTML = `
     <form class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="instanceCredentialsTitle">
       <div class="dm-dialog-header">
-        <h2 id="instanceCredentialsTitle" class="dm-dialog-title">Save credentials</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        <h2 id="instanceCredentialsTitle" class="dm-dialog-title">Save credentials for ${escapeHtml(displayName || "this Instance")}</h2>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
-        <p class="dm-dialog-copy">Save credentials for <strong>${escapeHtml(displayName || "this instance")}</strong>.</p>
         <div class="dm-field">
           <label for="instanceCredentialsUsername">Username</label>
           <input id="instanceCredentialsUsername" class="dm-text-input" type="text" maxlength="256" autocomplete="username" value="${escapeHtml(username)}">
         </div>
         <div class="dm-field">
           <label for="instanceCredentialsPassword">Password</label>
-          <input id="instanceCredentialsPassword" class="dm-text-input" type="password" maxlength="4096" autocomplete="new-password" placeholder="${saved ? "Enter password to update" : "Password"}">
-          <div class="dm-field-hint">${saved ? "A password is already saved. Enter a password here only when saving a replacement." : "The launcher stores this with the operating system's secure storage."}</div>
+          <input id="instanceCredentialsPassword" class="dm-text-input" type="password" maxlength="4096" autocomplete="new-password">
+          <div class="dm-field-hint">${saved ? "A password is saved. Enter a new one to replace it." : "Kept in your system's secure storage."}</div>
         </div>
       </div>
-      <div class="dm-dialog-footer dm-credentials-dialog-footer">
-        <div class="dm-dialog-footer-group">
-          <button class="button" type="button" data-dialog-close>Cancel</button>
-          ${saved ? '<button class="button" type="button" data-clear-credentials>Clear</button>' : ''}
-        </div>
+      <div class="dm-dialog-footer">
+        ${saved ? '<button class="button dm-dialog-aside" type="button" data-clear-credentials>Remove saved</button>' : ''}
+        <button class="button" type="button" data-dialog-close>Cancel</button>
         <button class="button confirm" type="submit">Save</button>
       </div>
     </form>
@@ -864,42 +909,31 @@ function openDeleteInstanceDialog({ instance, state }) {
   dialog.className = "dm-dialog-backdrop";
   dialog.setAttribute("role", "presentation");
 
-  const storageCopy = storage.hasStorageChoice
-    ? storage.storageKind === "folder"
-      ? `The /a0/usr folder can be kept, opened, or deleted now.`
-      : `The /a0/usr Docker volume can be kept or deleted now.`
+  // The workspace outlives its Instance unless the user asks otherwise right here.
+  const storageChoice = storage.hasStorageChoice
+    ? `<div class="dm-delete-storage">
+          <label class="dm-checkbox-line">
+            <input type="checkbox" data-delete-storage>
+            <span>${escapeHtml(storage.deleteStorageLabel)}</span>
+          </label>
+          <div class="dm-delete-storage-path">${escapeHtml(storage.storageValue)}</div>
+          ${storage.canOpenStorage ? `<button class="dm-text-button" type="button" data-open-storage>${escapeHtml(storage.openLabel)}</button>` : ""}
+        </div>`
     : "";
-  const storageValue = storage.storageValue
-    ? `<div class="dm-delete-storage-path">${escapeHtml(storage.storageValue)}</div>`
-    : "";
-  const openStorageButton = storage.canOpenStorage
-    ? `<button class="button" type="button" data-open-storage>${escapeHtml(storage.openLabel)}</button>`
-    : "";
-  const storageActions = storage.hasStorageChoice
-    ? `
-        <div class="dm-dialog-footer-group">
-          <button class="button confirm" type="button" data-delete-keep-storage>${escapeHtml(storage.keepLabel)}</button>
-          <button class="button cancel" type="button" data-delete-remove-storage>${escapeHtml(storage.deleteStorageLabel)}</button>
-        </div>
-      `
-    : `<button class="button cancel" type="button" data-delete-keep-storage>Delete</button>`;
 
   dialog.innerHTML = `
-    <div class="dm-dialog dm-delete-instance-dialog" role="dialog" aria-modal="true" aria-labelledby="deleteInstanceTitle">
+    <div class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="deleteInstanceTitle">
       <div class="dm-dialog-header">
         <h2 id="deleteInstanceTitle" class="dm-dialog-title">Delete ${escapeHtml(displayName)}?</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
-        <p class="dm-dialog-copy">${isRunning ? "This will stop and delete the container." : "This removes the container."}</p>
-        ${storageCopy ? `<p class="dm-dialog-copy">${storageCopy}</p>${storageValue}` : ""}
+        <p class="dm-dialog-copy">${isRunning ? "This stops the Instance and removes its container." : "This removes its container."}</p>
+        ${storageChoice}
       </div>
-      <div class="dm-dialog-footer dm-delete-instance-footer">
-        <div class="dm-dialog-footer-group">
-          <button class="button" type="button" data-dialog-close>Cancel</button>
-          ${openStorageButton}
-        </div>
-        ${storageActions}
+      <div class="dm-dialog-footer">
+        <button class="button" type="button" data-dialog-close>Cancel</button>
+        <button class="button cancel" type="button" data-delete-instance>Delete</button>
       </div>
     </div>
   `;
@@ -914,22 +948,14 @@ function openDeleteInstanceDialog({ instance, state }) {
   dialog.querySelector("[data-open-storage]")?.addEventListener("click", async () => {
     await window.dockerManagerActions?.openLocalInstanceStorageFolder?.(containerId);
   });
-  dialog.querySelector("[data-delete-keep-storage]")?.addEventListener("click", async () => {
+  dialog.querySelector("[data-delete-instance]")?.addEventListener("click", async () => {
+    const removeStorage = dialog.querySelector("[data-delete-storage]")?.checked === true;
     close();
-    await window.dockerManagerActions?.deleteLocalInstance?.(containerId, { removeStorage: false });
-  });
-  dialog.querySelector("[data-delete-remove-storage]")?.addEventListener("click", async () => {
-    close();
-    await window.dockerManagerActions?.deleteLocalInstance?.(containerId, { removeStorage: true });
+    await window.dockerManagerActions?.deleteLocalInstance?.(containerId, { removeStorage });
   });
 
   document.body.appendChild(dialog);
-  window.setTimeout(() => {
-    const focusTarget = storage.hasStorageChoice
-      ? dialog.querySelector("[data-delete-keep-storage]")
-      : dialog.querySelector("[data-dialog-close]");
-    focusTarget?.focus?.();
-  }, 0);
+  window.setTimeout(() => dialog.querySelector(".dm-dialog-footer [data-dialog-close]")?.focus?.(), 0);
 }
 
 function openDeleteRemoteInstanceDialog(remote) {
@@ -945,15 +971,15 @@ function openDeleteRemoteInstanceDialog(remote) {
   dialog.setAttribute("role", "presentation");
 
   dialog.innerHTML = `
-    <div class="dm-dialog dm-delete-instance-dialog" role="dialog" aria-modal="true" aria-labelledby="deleteRemoteInstanceTitle">
+    <div class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="deleteRemoteInstanceTitle">
       <div class="dm-dialog-header">
         <h2 id="deleteRemoteInstanceTitle" class="dm-dialog-title">Delete ${escapeHtml(displayName)}?</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
-        <p class="dm-dialog-copy">This removes the saved remote Instance from the launcher. The remote server and its data are not changed.</p>
+        <p class="dm-dialog-copy">This removes it from the Launcher. The server and its data stay as they are.</p>
       </div>
-      <div class="dm-dialog-footer dm-delete-instance-footer">
+      <div class="dm-dialog-footer">
         <button class="button" type="button" data-dialog-close>Cancel</button>
         <button class="button cancel" type="button" data-delete-remote>Delete</button>
       </div>
@@ -973,7 +999,7 @@ function openDeleteRemoteInstanceDialog(remote) {
   });
 
   document.body.appendChild(dialog);
-  window.setTimeout(() => dialog.querySelector("[data-dialog-close]")?.focus?.(), 0);
+  window.setTimeout(() => dialog.querySelector(".dm-dialog-footer [data-dialog-close]")?.focus?.(), 0);
 }
 
 function openCloneInstanceDialog(instance) {
@@ -998,23 +1024,19 @@ function openCloneInstanceDialog(instance) {
   `).join("");
 
   dialog.innerHTML = `
-    <form class="dm-dialog dm-clone-dialog" role="dialog" aria-modal="true" aria-labelledby="cloneInstanceTitle">
+    <form class="dm-dialog is-wide" role="dialog" aria-modal="true" aria-labelledby="cloneInstanceTitle">
       <div class="dm-dialog-header">
-        <h2 id="cloneInstanceTitle" class="dm-dialog-title">Clone instance</h2>
-        <button class="button dm-dialog-close" type="button" data-dialog-close aria-label="Close">×</button>
+        <h2 id="cloneInstanceTitle" class="dm-dialog-title">Clone ${escapeHtml(displayName)}</h2>
+        ${dialogCloseHtml()}
       </div>
       <div class="dm-dialog-body">
-        <p class="dm-dialog-copy">Create a new instance from <strong>${escapeHtml(displayName)}</strong> with its current image and selected /a0/usr workspace data.</p>
-        <details class="dm-clone-details">
-          <summary class="dm-clone-details-summary">
-            <span class="dm-clone-details-label">Workspace copy</span>
-            <span class="dm-clone-selection-summary" data-clone-selection-summary>Everything selected</span>
-          </summary>
-          <div class="dm-clone-details-body">
-            <p class="dm-clone-details-copy">Everything is included by default. Clear categories only when you want a leaner clone; clear all to start with an empty /a0/usr.</p>
+        <p class="dm-dialog-copy">The clone runs the same version, with its own copy of the workspace.</p>
+        <details class="dm-advanced">
+          <summary>Workspace copy <span data-clone-selection-summary>Everything</span></summary>
+          <div class="dm-advanced-body">
             <div class="dm-clone-toolbar">
-              <button class="button" type="button" data-clone-select-all>Select all</button>
-              <button class="button" type="button" data-clone-clear>Clear</button>
+              <button class="dm-text-button" type="button" data-clone-select-all>Select all</button>
+              <button class="dm-text-button" type="button" data-clone-clear>Clear all</button>
             </div>
             <div class="dm-clone-options">
               ${optionRows}
@@ -1037,11 +1059,11 @@ function openCloneInstanceDialog(instance) {
     const categoryBoxes = boxes();
     const selectedCount = categoryBoxes.filter((box) => box.checked).length;
     if (selectedCount === categoryBoxes.length) {
-      selectionSummary.textContent = "Everything selected";
+      selectionSummary.textContent = "Everything";
     } else if (selectedCount === 0) {
-      selectionSummary.textContent = "Empty workspace";
+      selectionSummary.textContent = "Nothing, starts empty";
     } else {
-      selectionSummary.textContent = `${selectedCount} of ${categoryBoxes.length} selected`;
+      selectionSummary.textContent = `${selectedCount} of ${categoryBoxes.length}`;
     }
   };
 
@@ -1139,18 +1161,8 @@ async function copyLogs(backdrop) {
   }
 }
 
-function bindLogsPanelDismissal() {
-  if (document.body.dataset.dmLogsPanelDismissalBound) return;
-  document.body.dataset.dmLogsPanelDismissalBound = "1";
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeLogsPanel();
-  });
-}
-
 function ensureLogsPanel(c) {
-  bindLogsPanelDismissal();
-  const containerId = c?.containerId || "";
-  const displayName = c?.instanceName || c?.containerName || c?.containerId?.slice(0, 12) || "instance";
+  const displayName = c?.instanceName || c?.containerName || c?.containerId?.slice(0, 12) || "this Instance";
   const existing = document.getElementById("localInstanceLogsPanel");
   if (existing) existing.remove();
 
@@ -1176,12 +1188,10 @@ function ensureLogsPanel(c) {
   const title = document.createElement("h3");
   title.id = "localInstanceLogsTitle";
   title.className = "dm-logs-title";
-  title.textContent = "Docker logs";
-  const subtitle = document.createElement("div");
-  subtitle.className = "dm-logs-subtitle";
-  subtitle.textContent = displayName;
-  titleBlock.appendChild(title);
-  titleBlock.appendChild(subtitle);
+  title.textContent = `Logs of ${displayName}`;
+  const meta = document.createElement("span");
+  meta.className = "dm-logs-meta";
+  titleBlock.append(title, meta);
 
   const actions = document.createElement("div");
   actions.className = "dm-logs-actions";
@@ -1192,18 +1202,18 @@ function ensureLogsPanel(c) {
   copyBtn.dataset.dmLogsCopy = "1";
   copyBtn.title = "No logs to copy";
   copyBtn.setAttribute("aria-label", "No logs to copy");
-  copyBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">content_copy</span><span>Copy</span>';
+  copyBtn.textContent = "Copy";
   copyBtn.addEventListener("click", () => copyLogs(backdrop));
 
   const refreshBtn = document.createElement("button");
   refreshBtn.className = "button";
   refreshBtn.type = "button";
   refreshBtn.title = "Refresh logs";
-  refreshBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">refresh</span><span>Refresh</span>';
+  refreshBtn.textContent = "Refresh";
   refreshBtn.addEventListener("click", () => openLogsPanel(c));
 
   const closeBtn = document.createElement("button");
-  closeBtn.className = "button dm-icon-button dm-close-button";
+  closeBtn.className = "button dm-dialog-close";
   closeBtn.type = "button";
   closeBtn.title = "Close logs";
   closeBtn.setAttribute("aria-label", "Close logs");
@@ -1216,16 +1226,11 @@ function ensureLogsPanel(c) {
   header.appendChild(titleBlock);
   header.appendChild(actions);
 
-  const meta = document.createElement("div");
-  meta.className = "dm-logs-meta";
-  meta.textContent = containerId ? containerId.slice(0, 12) : "";
-
   const body = document.createElement("div");
   body.className = "dm-logs-body";
   body.setAttribute("aria-live", "polite");
 
   panel.appendChild(header);
-  panel.appendChild(meta);
   panel.appendChild(body);
   backdrop.appendChild(panel);
   document.body.appendChild(backdrop);
@@ -1237,12 +1242,12 @@ function renderLogsLoading(backdrop) {
   const body = backdrop?.querySelector(".dm-logs-body");
   const meta = backdrop?.querySelector(".dm-logs-meta");
   setLogsCopyState(backdrop, "", "Logs are loading");
-  if (meta) meta.textContent = "Loading recent logs...";
+  if (meta) meta.textContent = "";
   if (!body) return;
   body.innerHTML = "";
   const state = document.createElement("div");
   state.className = "dm-logs-state";
-  state.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">progress_activity</span><span>Loading logs...</span>';
+  state.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">progress_activity</span><span>Loading logs…</span>';
   body.appendChild(state);
 }
 
@@ -1277,9 +1282,9 @@ function renderLogsResult(backdrop, result) {
     const parts = [`${lines.length} line${lines.length === 1 ? "" : "s"}`];
     if (result?.fetchedAt) {
       const d = new Date(result.fetchedAt);
-      if (!Number.isNaN(d.getTime())) parts.push(d.toLocaleString());
+      if (!Number.isNaN(d.getTime())) parts.push(d.toLocaleTimeString());
     }
-    meta.textContent = parts.join(" / ");
+    meta.textContent = parts.join(" at ");
   }
 
   if (!body) return;
@@ -1299,7 +1304,7 @@ function renderLogsResult(backdrop, result) {
     row.className = `dm-log-line ${evt?.stream === "stderr" ? "stderr" : "stdout"}`;
     const stream = document.createElement("span");
     stream.className = "dm-log-stream";
-    stream.textContent = evt?.stream === "stderr" ? "err" : "out";
+    stream.textContent = evt?.stream === "stderr" ? "err" : "";
     const text = document.createElement("code");
     text.className = "dm-log-text";
     text.textContent = String(evt?.line || "");
@@ -1358,7 +1363,6 @@ function renderDockerInstance(list, c, state) {
   const backgroundOperation = backgroundOperationForContainer(state, containerId);
   const containerOperationRunning = !!backgroundOperation;
   const displayName = c?.instanceName || c?.containerName || c?.containerId?.slice(0, 12) || "instance";
-  const visualBadge = instanceVisualBadge(c);
   const cliHost = localUiUrl(c?.uiUrl);
   const cliInstalled = state?.cli?.installed === true;
   const cliInstalling = state?.cli?.installing === true;
@@ -1366,8 +1370,10 @@ function renderDockerInstance(list, c, state) {
   const card = document.createElement("div");
   card.className = "dm-card";
 
+  const versionModel = instanceVersionModel(c);
   const visual = createInstanceVisual(displayName, {
-    badge: visualBadge,
+    ...versionModel,
+    source: dockerInstanceRuntimeSummary(c),
     seed: containerId || displayName,
     color: c?.instanceColor || ""
   });
@@ -1376,25 +1382,10 @@ function renderDockerInstance(list, c, state) {
   body.className = "dm-card-body";
   const title = document.createElement("div");
   title.className = "dm-card-title";
-  title.textContent = displayName;
+  title.textContent = [displayName, versionModel.version, versionModel.branch].filter(Boolean).join(", ");
   body.appendChild(title);
 
-  const meta = document.createElement("div");
-  meta.className = "dm-card-meta";
-  const runtimeSummary = dockerInstanceRuntimeSummary(c);
-  if (runtimeSummary || c?.status) {
-    const summary = document.createElement("div");
-    summary.className = "dm-card-meta-line";
-    summary.textContent = runtimeSummary || c.status;
-    meta.appendChild(summary);
-  }
-  if (c?.uiUrl) {
-    const url = document.createElement("div");
-    url.className = "dm-card-meta-line dm-card-meta-url";
-    url.textContent = c.uiUrl;
-    meta.appendChild(url);
-  }
-  if (meta.childNodes.length) body.appendChild(meta);
+  body.appendChild(createCardMeta(c, c?.uiUrl));
 
   const footer = document.createElement("div");
   footer.className = "dm-card-footer";
@@ -1488,7 +1479,7 @@ function renderDockerInstance(list, c, state) {
     actions.appendChild(openBtn);
   } else if (canStartLocalInstance && !updateModel.available) {
     const startBtn = document.createElement("button");
-    startBtn.className = "button confirm";
+    startBtn.className = "button";
     startBtn.type = "button";
     startBtn.textContent = "Start";
     startBtn.disabled = containerOperationRunning;
@@ -1499,119 +1490,129 @@ function renderDockerInstance(list, c, state) {
   }
 
   const menu = createCardMenu([
-    menuButton("edit", "Rename", () => {
-      openRenameInstanceDialog({
-        title: "Rename instance",
-        currentName: displayName,
-        onRename: (name) => window.dockerManagerActions?.renameLocalInstance?.(containerId, name)
-      });
-    }, {
-      disabled: !containerId || containerOperationRunning,
-      title: "Rename this instance"
-    }),
-    menuButton("palette", "Colour/Icon", () => {
-      openInstanceAppearanceDialog({
-        title: "Instance Colour/Icon",
-        currentColor: c?.instanceColor || "",
-        currentIcon: c?.instanceIcon || "",
-        favicon: window.__dmLastState?.instanceTabs?.tabs?.find((tab) => tab.containerId === containerId)?.favicon,
-        onSave: (appearance) => window.dockerManagerActions?.setLocalInstanceAppearance?.(containerId, appearance)
-      });
-    }, {
-      disabled: !containerId || backgroundOperation?.type === "delete_instance",
-      title: "Choose this Instance colour and icon"
-    }),
-    menuButton("key", "Save credentials", () => {
-      openInstanceCredentialsDialog({
-        displayName,
-        credentials: launcherCredentials,
-        onSave: (credentials) => window.dockerManagerActions?.setLocalInstanceCredentials?.(containerId, credentials),
-        onClear: () => window.dockerManagerActions?.clearLocalInstanceCredentials?.(containerId)
-      });
-    }, {
-      disabled: !containerId || backgroundOperation?.type === "delete_instance",
-      title: launcherCredentials?.saved
-        ? "Update or clear saved credentials"
-        : "Save credentials"
-    }),
-    menuButton("article", "See logs", () => {
-      openLogsPanel(c);
-    }, {
-      disabled: !containerId,
-      title: "See recent Docker logs"
-    }),
-    workspaceStorageFolderAvailable(c) ? menuButton("folder_open", "Open storage folder", () => {
-      window.dockerManagerActions?.openLocalInstanceStorageFolder?.(containerId);
-    }, {
-      disabled: !containerId,
-      title: "Open the persistent /a0/usr folder on this computer"
-    }) : null,
-    menuButton("archive", "Backup /a0/usr", () => {
-      window.dockerManagerActions?.backupLocalInstance?.(containerId);
-    }, {
-      disabled: !containerId || operationRunning || containerOperationRunning,
-      title: "Save an Agent Zero backup zip from this instance"
-    }),
-    menuButton("upload_file", "Restore /a0/usr", async () => {
-      if (!window.confirm(`Restore a backup into ${displayName}?\n\nThis writes files into /a0/usr and can overwrite existing files. Restart Agent Zero afterward so restored settings fully load.`)) return;
-      await window.dockerManagerActions?.restoreLocalInstance?.(containerId);
-    }, {
-      disabled: !containerId || operationRunning || containerOperationRunning,
-      title: "Restore an Agent Zero backup zip into this instance"
-    }),
-    workspaceMigrationAvailable(c) ? menuButton("drive_file_move", "Persist a0/usr data", async () => {
-      if (!window.confirm(`Create persistent /a0/usr storage for ${displayName}?\n\nThe source container will be paused and resumed during the snapshot. Any running AI work stops and must be resumed manually.\n\nThe existing container will be kept until the persistent replacement starts successfully.`)) return;
-      await window.dockerManagerActions?.migrateLocalInstanceStorage?.(containerId);
-    }, {
-      disabled: !containerId || operationRunning || containerOperationRunning,
-      title: "Create persistent /a0/usr storage"
-    }) : null,
-    menuButton("content_copy", "Clone", () => {
-      openCloneInstanceDialog(c);
-    }, {
-      disabled: !containerId || operationRunning || containerOperationRunning,
-      title: "Clone this instance on open ports"
-    }),
-    cliInstalled ? menuButton("terminal", "Open A0 CLI", () => {
-      if (!cliInstalling) window.dockerManagerActions?.openCliTerminal?.({ host: cliHost, containerId });
-    }, {
-      disabled: cliInstalling || !isRunning || !cliHost || operationRunning || containerOperationRunning,
-      title: cliInstalling
-        ? "A0 CLI is being prepared"
-        : !isRunning
-          ? "Start this instance before opening A0 CLI"
-          : cliHost
-            ? "Choose a folder and open A0 CLI for this instance"
-            : "A0 CLI requires a running local Web UI"
-    }) : menuButton("download", "Install A0 CLI", () => {
-      window.dockerManagerActions?.installCli?.();
-    }, {
-      disabled: cliInstalling,
-      title: cliInstalling ? "A0 CLI is being prepared" : "Install A0 CLI on this computer"
-    }),
-    isRunning ? menuButton("restart_alt", "Restart", () => {
-      window.dockerManagerActions?.restartLocalInstance?.(containerId);
-    }, {
-      disabled: !containerId || containerOperationRunning,
-      title: containerOperationRunning ? "An action is already queued for this instance" : "Force restart this container"
-    }) : null,
-    menuButton(powerMenuItem.icon, powerMenuItem.label, () => {
-      if (powerMenuItem.action === "start") {
-        window.dockerManagerActions?.startLocalInstance?.(containerId);
-        return;
-      }
-      window.dockerManagerActions?.stopLocalInstance?.(containerId);
-    }, {
-      disabled: powerMenuItem.disabled,
-      title: powerMenuItem.title
-    }),
-    menuButton("delete", "Delete", async () => {
-      openDeleteInstanceDialog({ instance: c, state });
-    }, {
-      danger: true,
-      disabled: !containerId || containerOperationRunning,
-      title: containerOperationRunning ? "An action is already queued for this instance" : "Delete this container"
-    })
+    [
+      menuButton("edit", "Rename", () => {
+        openRenameInstanceDialog({
+          title: "Rename Instance",
+          currentName: displayName,
+          onRename: (name) => window.dockerManagerActions?.renameLocalInstance?.(containerId, name)
+        });
+      }, {
+        disabled: !containerId || containerOperationRunning,
+        title: "Rename this instance"
+      }),
+      menuButton("palette", "Colour and icon", () => {
+        openInstanceAppearanceDialog({
+          title: "Colour and icon",
+          currentColor: c?.instanceColor || "",
+          currentIcon: c?.instanceIcon || "",
+          favicon: window.__dmLastState?.instanceTabs?.tabs?.find((tab) => tab.containerId === containerId)?.favicon,
+          onSave: (appearance) => window.dockerManagerActions?.setLocalInstanceAppearance?.(containerId, appearance)
+        });
+      }, {
+        disabled: !containerId || backgroundOperation?.type === "delete_instance",
+        title: "Choose this Instance colour and icon"
+      }),
+      menuButton("key", "Save credentials", () => {
+        openInstanceCredentialsDialog({
+          displayName,
+          credentials: launcherCredentials,
+          onSave: (credentials) => window.dockerManagerActions?.setLocalInstanceCredentials?.(containerId, credentials),
+          onClear: () => window.dockerManagerActions?.clearLocalInstanceCredentials?.(containerId)
+        });
+      }, {
+        disabled: !containerId || backgroundOperation?.type === "delete_instance",
+        title: launcherCredentials?.saved
+          ? "Update or clear saved credentials"
+          : "Save credentials"
+      })
+    ],
+    [
+      workspaceStorageFolderAvailable(c) ? menuButton("folder_open", "Open workspace folder", () => {
+        window.dockerManagerActions?.openLocalInstanceStorageFolder?.(containerId);
+      }, {
+        disabled: !containerId,
+        title: "Open the persistent /a0/usr folder on this computer"
+      }) : null,
+      menuButton("archive", "Back up workspace", () => {
+        window.dockerManagerActions?.backupLocalInstance?.(containerId);
+      }, {
+        disabled: !containerId || operationRunning || containerOperationRunning,
+        title: "Save an Agent Zero backup zip from this instance"
+      }),
+      menuButton("upload_file", "Restore workspace", async () => {
+        if (!window.confirm(`Restore a backup into ${displayName}?\n\nThis writes files into /a0/usr and can overwrite existing files. Restart Agent Zero afterward so restored settings fully load.`)) return;
+        await window.dockerManagerActions?.restoreLocalInstance?.(containerId);
+      }, {
+        disabled: !containerId || operationRunning || containerOperationRunning,
+        title: "Restore an Agent Zero backup zip into this instance"
+      }),
+      workspaceMigrationAvailable(c) ? menuButton("drive_file_move", "Make workspace persistent", async () => {
+        if (!window.confirm(`Create persistent /a0/usr storage for ${displayName}?\n\nThe source container will be paused and resumed during the snapshot. Any running AI work stops and must be resumed manually.\n\nThe existing container will be kept until the persistent replacement starts successfully.`)) return;
+        await window.dockerManagerActions?.migrateLocalInstanceStorage?.(containerId);
+      }, {
+        disabled: !containerId || operationRunning || containerOperationRunning,
+        title: "Create persistent /a0/usr storage"
+      }) : null,
+      menuButton("content_copy", "Clone", () => {
+        openCloneInstanceDialog(c);
+      }, {
+        disabled: !containerId || operationRunning || containerOperationRunning,
+        title: "Clone this instance on open ports"
+      })
+    ],
+    [
+      menuButton("article", "See logs", () => {
+        openLogsPanel(c);
+      }, {
+        disabled: !containerId,
+        title: "See recent Docker logs"
+      }),
+      cliInstalled ? menuButton("terminal", "Open A0 CLI", () => {
+        if (!cliInstalling) window.dockerManagerActions?.openCliTerminal?.({ host: cliHost, containerId });
+      }, {
+        disabled: cliInstalling || !isRunning || !cliHost || operationRunning || containerOperationRunning,
+        title: cliInstalling
+          ? "A0 CLI is being prepared"
+          : !isRunning
+            ? "Start this instance before opening A0 CLI"
+            : cliHost
+              ? "Choose a folder and open A0 CLI for this instance"
+              : "A0 CLI requires a running local Web UI"
+      }) : menuButton("download", "Install A0 CLI", () => {
+        window.dockerManagerActions?.installCli?.();
+      }, {
+        disabled: cliInstalling,
+        title: cliInstalling ? "A0 CLI is being prepared" : "Install A0 CLI on this computer"
+      })
+    ],
+    [
+      isRunning ? menuButton("restart_alt", "Restart", () => {
+        window.dockerManagerActions?.restartLocalInstance?.(containerId);
+      }, {
+        disabled: !containerId || containerOperationRunning,
+        title: containerOperationRunning ? "An action is already queued for this instance" : "Force restart this container"
+      }) : null,
+      menuButton(powerMenuItem.icon, powerMenuItem.label, () => {
+        if (powerMenuItem.action === "start") {
+          window.dockerManagerActions?.startLocalInstance?.(containerId);
+          return;
+        }
+        window.dockerManagerActions?.stopLocalInstance?.(containerId);
+      }, {
+        disabled: powerMenuItem.disabled,
+        title: powerMenuItem.title
+      })
+    ],
+    [
+      menuButton("delete", "Delete", async () => {
+        openDeleteInstanceDialog({ instance: c, state });
+      }, {
+        danger: true,
+        disabled: !containerId || containerOperationRunning,
+        title: containerOperationRunning ? "An action is already queued for this instance" : "Delete this container"
+      })
+    ]
   ]);
   actions.appendChild(menu);
 
@@ -1631,8 +1632,10 @@ function renderRemoteInstance(list, remote, state) {
   const card = document.createElement("div");
   card.className = "dm-card";
 
+  const versionModel = instanceVersionModel(remote);
   const visual = createInstanceVisual(displayName, {
-    badge: instanceVisualBadge(remote),
+    ...versionModel,
+    source: dockerInstanceRuntimeSummary(remote),
     seed: remoteInstanceVisualSeed(remote),
     color: remote?.color || ""
   });
@@ -1641,23 +1644,10 @@ function renderRemoteInstance(list, remote, state) {
   body.className = "dm-card-body";
   const title = document.createElement("div");
   title.className = "dm-card-title";
-  title.textContent = displayName;
+  title.textContent = [displayName, versionModel.version, versionModel.branch].filter(Boolean).join(", ");
   body.appendChild(title);
 
-  const meta = document.createElement("div");
-  meta.className = "dm-card-meta";
-  const runtimeSummary = dockerInstanceRuntimeSummary(remote);
-  if (runtimeSummary) {
-    const summary = document.createElement("div");
-    summary.className = "dm-card-meta-line";
-    summary.textContent = runtimeSummary;
-    meta.appendChild(summary);
-  }
-  const url = document.createElement("div");
-  url.className = "dm-card-meta-line dm-card-meta-url";
-  url.textContent = remote?.url || "";
-  meta.appendChild(url);
-  body.appendChild(meta);
+  body.appendChild(createCardMeta(remote, remote?.url));
 
   const footer = document.createElement("div");
   footer.className = "dm-card-footer";
@@ -1680,16 +1670,16 @@ function renderRemoteInstance(list, remote, state) {
   });
 
   const openBtn = document.createElement("button");
-  openBtn.className = "button confirm";
+  openBtn.className = remoteStatus.className === "status-online" ? "button confirm" : "button";
   openBtn.type = "button";
   openBtn.textContent = "Open UI";
   openBtn.addEventListener("click", openRemoteInstanceUi);
   actions.appendChild(openBtn);
 
-  const menuItems = [];
-  menuItems.push(menuButton("edit", "Rename", () => {
+  const identityItems = [];
+  identityItems.push(menuButton("edit", "Rename", () => {
     openRenameInstanceDialog({
-      title: "Rename remote instance",
+      title: "Rename Instance",
       currentName: displayName,
       onRename: (name) => window.dockerManagerActions?.renameRemoteInstance?.(remote?.id || "", name)
     });
@@ -1697,9 +1687,9 @@ function renderRemoteInstance(list, remote, state) {
     disabled: !remote?.id,
     title: "Rename this saved remote instance"
   }));
-  menuItems.push(menuButton("palette", "Colour/Icon", () => {
+  identityItems.push(menuButton("palette", "Colour and icon", () => {
     openInstanceAppearanceDialog({
-      title: "Instance Colour/Icon",
+      title: "Colour and icon",
       currentColor: remote?.color || "",
       currentIcon: remote?.icon || "",
       favicon: window.__dmLastState?.instanceTabs?.tabs?.find((tab) => tab.instanceId === remote?.id)?.favicon,
@@ -1709,7 +1699,7 @@ function renderRemoteInstance(list, remote, state) {
     disabled: !remote?.id,
     title: "Choose this Instance colour and icon"
   }));
-  menuItems.push(menuButton("key", "Save credentials", () => {
+  identityItems.push(menuButton("key", "Save credentials", () => {
     openInstanceCredentialsDialog({
       displayName,
       credentials: launcherCredentials,
@@ -1723,21 +1713,22 @@ function renderRemoteInstance(list, remote, state) {
       : "Save credentials"
   }));
 
-  menuItems.push(menuButton("tune", "Configure", () => {
+  identityItems.push(menuButton("tune", "Configure", () => {
     openConfigureRemoteInstanceDialog(remote);
   }, {
     disabled: !remote?.id,
     title: "Edit this Instance"
   }));
 
+  const toolItems = [];
   const cliMenu = remoteCliMenuConfig(remote, state);
   if (cliMenu) {
-    menuItems.push(menuButton(cliMenu.icon, cliMenu.label, cliMenu.onSelect, {
+    toolItems.push(menuButton(cliMenu.icon, cliMenu.label, cliMenu.onSelect, {
       disabled: cliMenu.disabled,
       title: cliMenu.title
     }));
   } else {
-    menuItems.push(menuButton("download", "Install A0 CLI", () => {
+    toolItems.push(menuButton("download", "Install A0 CLI", () => {
       window.dockerManagerActions?.installCli?.();
     }, {
       disabled: state?.cli?.installing === true,
@@ -1748,7 +1739,7 @@ function renderRemoteInstance(list, remote, state) {
   }
 
   if (cloneTarget?.containerId) {
-    menuItems.push(menuButton("content_copy", "Clone locally", () => {
+    toolItems.push(menuButton("content_copy", "Clone locally", () => {
       openCloneInstanceDialog({
         ...cloneTarget,
         instanceName: remote?.name || cloneTarget.instanceName || cloneTarget.containerName || displayName
@@ -1759,15 +1750,15 @@ function renderRemoteInstance(list, remote, state) {
     }));
   }
 
-  menuItems.push(menuButton("delete", "Delete", async () => {
+  const deleteItem = menuButton("delete", "Delete", async () => {
     openDeleteRemoteInstanceDialog(remote);
   }, {
     danger: true,
     disabled: !remote?.id,
     title: "Delete this saved remote instance"
-  }));
+  });
 
-  const menu = createCardMenu(menuItems);
+  const menu = createCardMenu([identityItems, toolItems, [deleteItem]]);
   actions.appendChild(menu);
 
   footer.appendChild(actions);
@@ -1782,11 +1773,12 @@ let lastLocalRenderKey = "";
 
 function render(state) {
   const list = byId("localList");
-  const subtitle = byId("sessionsSubtitle");
   if (!list) return;
   const runtimeBtn = byId("runtimeSetupBtn");
   if (runtimeBtn) {
-    runtimeBtn.hidden = !state?.stateLoaded || state?.dockerAvailable || state?.runtime?.state === "ready";
+    // Without cards the page itself offers this, in its middle.
+    runtimeBtn.hidden = !state?.stateLoaded || localRuntimeReady(state) || !!emptyInstancesStateModel(state);
+    runtimeBtn.textContent = runtimeStopped(state) ? "Start runtime" : "Runtime Setup";
     runtimeBtn.disabled = isBlockingOperationRunning(state);
   }
   const renderKey = localCardsRenderKey(state);
@@ -1801,15 +1793,6 @@ function render(state) {
   const containers = Array.isArray(state?.containers) ? state.containers : [];
   const remoteInstances = Array.isArray(state?.remoteInstances) ? state.remoteInstances : [];
   logInstanceCardDiagnostics(containers, state);
-
-  if (subtitle) {
-    const running = containers.filter(c => c?.state === "running").length;
-    const total = containers.length + remoteInstances.length;
-    const parts = [`${total} instance${total === 1 ? "" : "s"}`];
-    if (running) parts.push(`${running} running`);
-    if (remoteInstances.length) parts.push(`${remoteInstances.length} remote`);
-    subtitle.textContent = parts.join(", ");
-  }
 
   list.innerHTML = "";
   if (!containers.length && !remoteInstances.length) {
@@ -1832,12 +1815,13 @@ export {
   computeCardMenuPlacement,
   deleteInstanceStorageModel,
   emptyInstancesStateModel,
+  lastRanText,
   instancePowerMenuConfig,
   instanceUpdateModel,
   remoteInstanceStatusModel,
   remoteCliMenuConfig,
   dockerInstanceRuntimeSummary,
-  instanceVisualBadge,
+  instanceVersionModel,
   isBlockingOperationRunning,
   latestAvailableReleaseTag,
   localCardsRenderKey,

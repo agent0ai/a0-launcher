@@ -114,8 +114,9 @@ Product language:
 - Say `update` only for an Instance, which Agent Zero's own self-updater updates from inside. An image is installed, downloaded, run, or removed, and neither Versions nor its sidebar entry announces updates. Moving to another major version means installing its image and restoring a backup into a new Instance.
 - Downloaded Versions may be removed from the Versions view, but image removal must be a non-forced Docker image delete so Docker refuses removal while any Instance still references the image.
 - Keep instance deletion separate from workspace deletion. Host workspace directories and named Docker volumes should survive container removal unless a user takes an explicit storage cleanup action.
-- Backup and Restore for local Instances operate on the Agent Zero workspace path `/a0/usr` and should use the same backup shape Agent Zero core uses.
-- Per-Instance Colour/Icon choices are launcher identity metadata. The bounded colour tints the card and tab icon, while the bounded icon identifies attached and detached tabs without mutating Docker labels or runtime behavior. Colours accept preset IDs or six-digit RGB hex values from the Custom picker. The default icon follows the Instance favicon, with the Agent Zero symbol as fallback. Explicit custom icons take precedence; Favicon and Globe are both available in the picker. Favicon image data is transient, shell-owned tab state. Upload image uses a native chooser and saves a bounded image copy in the same appearance metadata only on Save, independent of the original host file.
+- Say `workspace` for what an Instance keeps in `/a0/usr`; name the path only where a user acts on it.
+- Backup and Restore for local Instances operate on that path and should use the same backup shape Agent Zero core uses.
+- Per-Instance colour and icon choices are launcher identity metadata. The bounded colour belongs to the card. Tabs stay neutral: a colour the user chose reaches only the tab icon, and only when that is an icon from the picker, because the Agent Zero favicon and uploaded images have colours of their own. The bounded icon identifies attached and detached tabs without mutating Docker labels or runtime behavior. Colours accept preset IDs or six-digit RGB hex values from the Custom picker. The default icon follows the Instance favicon, with the Agent Zero symbol as fallback. Explicit custom icons take precedence; Favicon and Globe are both available in the picker. Favicon image data is transient, shell-owned tab state. Upload image uses a native chooser and saves a bounded image copy in the same appearance metadata only on Save, independent of the original host file.
 - Keep Docker mechanics behind purposeful controls.
 - Put `Open UI` where the instance lives, not in the global header.
 - Keep the surface quiet and precise: avoid excessive borders, nested cards, and explanatory clutter.
@@ -173,6 +174,7 @@ node --test shell/docker_manager/instance_health_certificate_trust.test.js
 node --test shell/docker_manager/state_store_remote_instance_edit.test.js
 node --test app/components/docker-manager/remote-instance-certificate-trust.test.mjs
 node --test app/components/docker-manager/remote-instance-configure.test.mjs
+node --test app/docker_manager.css.test.mjs
 node --test shell/launcher_updater_debug_release.test.js
 git diff --check
 ```

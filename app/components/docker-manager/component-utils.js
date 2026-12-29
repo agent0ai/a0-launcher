@@ -63,6 +63,35 @@ function freeSpaceText(bytes) {
   return Number(bytes) > 0 ? `${fmtBytes(bytes).replace(/\.\d+/, "")} free` : "";
 }
 
+function formatDockerFlavor(value) {
+  const flavor = String(value || "").trim();
+  const labels = {
+    docker_desktop: "Docker Desktop",
+    docker_engine: "Docker Engine",
+    colima: "Colima",
+    orbstack: "OrbStack",
+    rancher_desktop: "Rancher Desktop",
+    podman: "Podman",
+    wsl_engine: "Agent Zero local runtime",
+    unknown: "Docker runtime"
+  };
+  return labels[flavor] || flavor || "Docker runtime";
+}
+
+// Every dialog closes with the same button.
+function dialogCloseHtml(attribute = "data-dialog-close") {
+  return `<button class="button dm-dialog-close" type="button" ${attribute} aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
+}
+
+// Escape closes the front dialog through that button, so it does what a click does.
+// Dialogs that must not close (setup, a running operation) show none.
+function bindDialogEscape() {
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    Array.from(document.querySelectorAll(".dm-dialog-close:not([hidden])")).pop()?.click();
+  });
+}
+
 function closeDialog(dialog) {
   if (dialog && dialog.parentNode) dialog.parentNode.removeChild(dialog);
 }
@@ -77,6 +106,9 @@ export {
   focusableWithin,
   setPageBlocked,
   fmtBytes,
+  formatDockerFlavor,
   freeSpaceText,
+  bindDialogEscape,
+  dialogCloseHtml,
   closeDialog
 };

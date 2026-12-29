@@ -1,4 +1,4 @@
-import { escapeHtml } from "./component-utils.js";
+import { dialogCloseHtml, escapeHtml } from "./component-utils.js";
 
 const SCOPE_FIELDS = Object.freeze([
   { key: "files", icon: "folder_open", label: "Read files", hint: "Open files in the selected folder." },
@@ -111,17 +111,16 @@ function scopeFieldsHtml(prefix, scopes, { compact = false, masterContent = "", 
 }
 
 function scopeSummaryText(scopes, enabled = true) {
-  if (!enabled) return "Host access off";
-  const permissions = [
-    ["Read", scopes.files],
-    ["Write", scopes.file_write],
-    ["Code", scopes.code_execution],
-    ["Browser", scopes.browser],
+  if (!enabled) return "Off";
+  const allowed = [
+    ["read files", scopes.files],
+    ["edit files", scopes.file_write],
+    ["run commands", scopes.code_execution],
+    ["browser", scopes.browser],
     ["Computer Use", scopes.computer_use]
-  ];
-  const on = permissions.filter(([, active]) => active).map(([label]) => label);
-  const off = permissions.filter(([, active]) => !active).map(([label]) => label);
-  return [on.length ? `On: ${on.join(", ")}` : "", off.length ? `Off: ${off.join(", ")}` : ""].filter(Boolean).join(" · ");
+  ].filter(([, active]) => active).map(([label]) => label);
+  if (!allowed.length) return "Nothing allowed";
+  return allowed.length === SCOPE_FIELDS.length ? "Everything allowed" : `Allowed: ${allowed.join(", ")}`;
 }
 
 function syncScopeDependency(root) {
@@ -166,7 +165,7 @@ function bindHostAccessState(root, { configuredSelector = "" } = {}) {
 
 function switchLineHtml(id, label, hint, checked) {
   return `<label class="dm-host-access-switch-line" for="${escapeHtml(id)}">
-    <span><strong>${escapeHtml(label)}</strong><small>${escapeHtml(hint)}</small></span>
+    <span><strong>${escapeHtml(label)}</strong>${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>
     <span class="dm-host-access-switch">
       <input id="${escapeHtml(id)}" type="checkbox"${checked ? " checked" : ""}>
       <span class="dm-host-access-toggler" aria-hidden="true"></span>
@@ -216,19 +215,19 @@ function capabilityReadinessLabel(allowed, capability = {}, { computerUse = fals
   if (!allowed) return "Not allowed";
   if (computerUse) {
     const setupState = normalizeCapabilityStatus(capability?.setup?.state);
-    if (setupState === "ready") return "Allowed · Ready";
-    if (setupState === "checking") return "Allowed · Checking";
+    if (setupState === "ready") return "Ready";
+    if (setupState === "checking") return "Checking";
     if (["accessibility required", "screen recording required", "restart required", "error"].includes(setupState)) {
-      return "Allowed · Setup needed";
+      return "Setup needed";
     }
-    if (setupSupported && (!setupState || setupState === "unknown")) return "Allowed · Checking";
+    if (setupSupported && (!setupState || setupState === "unknown")) return "Checking";
   }
   const status = normalizeCapabilityStatus(capability?.status);
   return ["ready", "active", "persistent", "allow"].includes(status)
-    ? "Allowed · Ready"
+    ? "Ready"
     : status === "arming"
-      ? "Allowed · Checking"
-      : "Allowed · Setup needed";
+      ? "Checking"
+      : "Setup needed";
 }
 
 function computerUseSetupState(config = {}, runtime = {}) {
@@ -251,7 +250,7 @@ function computerUseSetupState(config = {}, runtime = {}) {
     setupSupported,
     setupState,
     label: updateRequired
-      ? "Allowed · Setup needed"
+      ? "Setup needed"
       : capabilityReadinessLabel(allowed, computer, { computerUse: true, setupSupported }),
     canSetup: allowed && setupSupported && setupState !== "ready" && setupState !== "checking",
     actionLabel,
@@ -431,36 +430,33 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
   dialog.id = "hostAccessDialog";
   dialog.className = "dm-dialog-backdrop";
   dialog.innerHTML = `
-    <form class="dm-dialog dm-host-access-dialog" role="dialog" aria-modal="true" aria-labelledby="hostAccessDialogTitle">
+    <form class="dm-dialog is-wide dm-host-access-dialog" role="dialog" aria-modal="true" aria-labelledby="hostAccessDialogTitle">
       <div class="dm-dialog-header">
-        <div>
-          <div class="dm-host-access-kicker">${escapeHtml(tab.title || "Agent Zero")}</div>
-          <h2 id="hostAccessDialogTitle" class="dm-dialog-title">Host access</h2>
-        </div>
-        <button class="button dm-dialog-close" type="button" data-close aria-label="Close">×</button>
+        <h2 id="hostAccessDialogTitle" class="dm-dialog-title">Host access for ${escapeHtml(tab.title || "Agent Zero")}</h2>
+        ${dialogCloseHtml("data-close")}
       </div>
       <div class="dm-dialog-body">
         <div class="dm-host-access-summary">
           <span class="dm-host-status-dot ${escapeHtml(stateName)}" aria-hidden="true"></span>
           <div><strong data-host-connection-label>${escapeHtml(connectionLabel)}</strong><small data-host-connection-detail>${escapeHtml(connectionDetail)}</small></div>
           <button class="button dm-host-access-connection-action" type="button" data-disconnect>Disconnect</button>
-          <button class="button confirm dm-host-access-connection-action" type="button" data-reconnect>Reconnect</button>
+          <button class="button dm-host-access-connection-action" type="button" data-reconnect>Reconnect</button>
         </div>
         <div class="dm-host-access-notice ${stateName === "error" ? "error" : ""}" data-host-action-notice${actionMessage ? "" : " hidden"}>${escapeHtml(actionMessage)}</div>
         ${scopeFieldsHtml("hostAccessInstance", config.scopes, {
           masterContent: switchLineHtml(
             "hostAccessConfigured",
             "All permissions",
-            "Master switch",
+            "",
             configured
           ),
           detailsContent: `<div class="dm-field">
             <label for="hostAccessFolder">Local folder for files and commands</label>
             <div class="dm-host-folder-row">
-              <input id="hostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(config.folder)}" placeholder="Choose a folder on this computer" data-host-config-control>
-              <button class="button" type="button" data-choose-folder data-host-config-control${folderLocked ? " hidden" : ""}>Choose</button>
+              <input id="hostAccessFolder" class="dm-text-input" type="text" readonly value="${escapeHtml(config.folder)}" data-host-config-control>
+              <button class="button" type="button" data-choose-folder data-host-config-control${folderLocked ? " hidden" : ""}>Choose folder</button>
             </div>
-            <div class="dm-field-hint"><span data-workspace-hint${folderLocked ? "" : " hidden"}>Using this Instance's workspace. </span>Agent Zero reads and writes files here. Commands start here but can reach other folders on this computer.</div>
+            <div class="dm-field-hint"><span data-workspace-hint${folderLocked ? "" : " hidden"}>Using this Instance's workspace. </span>Commands start here but can reach other folders on this computer.</div>
           </div>`
         })}
         <details class="dm-advanced dm-host-access-advanced">
@@ -480,11 +476,11 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
         </details>
       </div>
       <div class="dm-dialog-footer dm-host-access-footer">
-        <div class="dm-dialog-footer-group">
+        <div class="dm-dialog-footer-group dm-dialog-aside">
           <button class="button" type="button" data-retry>Retry</button>
           <button class="button" type="button" data-prepare-browser${browserAllowed && browserSetupAvailable(browser) ? "" : " hidden"}>Set up browser</button>
           <button class="button" type="button" data-setup-computer${computerSetup.canSetup && !computerSetup.restartRequired ? "" : " hidden"}>${escapeHtml(computerSetup.actionLabel)}</button>
-          <button class="button confirm" type="button" data-restart-computer${computerSetup.restartRequired ? "" : " hidden"}>Restart Launcher</button>
+          <button class="button" type="button" data-restart-computer${computerSetup.restartRequired ? "" : " hidden"}>Restart Launcher</button>
           ${canArmComputer ? '<button class="button" type="button" data-rearm>Allow Computer Use</button>' : ""}
         </div>
         <div class="dm-dialog-footer-group">
@@ -570,7 +566,7 @@ function openHostAccessDialog(tab, state = window.__dmLastState || {}) {
     button.hidden = true;
     const readiness = dialog.querySelector("[data-computer-use-readiness]");
     const notice = dialog.querySelector("[data-host-action-notice]");
-    if (readiness) readiness.textContent = "Allowed · Checking";
+    if (readiness) readiness.textContent = "Checking";
     if (notice) {
       notice.textContent = computerSetup.checkingMessage;
       notice.hidden = false;
