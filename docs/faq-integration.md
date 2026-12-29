@@ -66,7 +66,7 @@ Use the docker manager page and run the operational flows:
 - Image listing
 - Container listing
 - Volume management (list, remove, prune)
-- Refresh / Open UI / Homepage buttons
+- Open UI / Homepage buttons
 - Progress observation during install/update
 
 This validates the shared A0 UI framework under real launcher behavior.

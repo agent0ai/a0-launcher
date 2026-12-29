@@ -30,30 +30,41 @@ body {
   --dm-card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.027);
   --dm-icon-blue: #2f6bff;
   --dm-border-hover: rgba(255, 255, 255, 0.16);
-  --dm-scrollbar-w: 6px;
-  --dm-surface: color-mix(in srgb, var(--color-panel) 82%, transparent);
-  --dm-surface-strong: color-mix(in srgb, var(--color-panel) 92%, var(--color-background) 8%);
-  --dm-blue: var(--color-highlight);
-  /* One type, icon, and control scale for the whole Launcher. */
+  --dm-fill-hover: rgba(255, 255, 255, 0.04);
+  --dm-fill-active: rgba(255, 255, 255, 0.07);
+  --dm-brand-grey: #7a7a7a;
+  /* Three text roles: --color-text for content, --color-text-muted for what
+  supports it, and this one for hints, counts, and section labels. */
+  --dm-text-quiet: #949494;
+  /* Four text sizes and two weights, 400 and 500. Spacing is a multiple of
+  4px, or 2, 6, 10, and 14px inside a control. */
   --dm-text-xs: 0.75rem;
-  --dm-text-sm: 0.8125rem;
   --dm-text-base: 0.875rem;
   --dm-text-md: 1rem;
   --dm-text-title: 1.375rem;
   --dm-icon-sm: 1rem;
   --dm-icon-md: 1.125rem;
   --dm-icon-lg: 1.25rem;
-  --dm-icon-xl: 1.5rem;
-  --dm-control-h: 2.125rem;
-  --dm-control-h-sm: 1.75rem;
+  /* Controls are 36px; the ones repeated on every card or row are 32px. */
+  --dm-control-h: 2.25rem;
+  --dm-control-h-sm: 2rem;
   --dm-radius-sm: 4px;
   --dm-radius-max: 6px;
   /* Cards are containers, not controls; they match Agent Zero cards. */
   --dm-radius-card: 8px;
+  --dm-page-gutter: 2rem;
+  /* Settings and Diagnostics: one column, so every value stays near its label. */
+  --dm-column: 48rem;
+  --dm-scrollbar-w: 6px;
+  --dm-sidebar-width: 250px;
+  --dm-surface: color-mix(in srgb, var(--color-panel) 82%, transparent);
+  --dm-surface-strong: color-mix(in srgb, var(--color-panel) 92%, var(--color-background) 8%);
+  --dm-blue: var(--color-highlight);
+  --dm-text-sm: 0.8125rem;
+  --dm-icon-xl: 1.5rem;
   --dm-page-gutter-x: clamp(1.25rem, 2.4vw, 3rem);
   --dm-page-gutter-y: clamp(1.1rem, 1.8vw, 2rem);
   --dm-layout-gap: clamp(1rem, 1.6vw, 2rem);
-  --dm-sidebar-width: 250px;
 }
 
 .hidden,
@@ -86,7 +97,8 @@ body {
   overflow: hidden;
 }
 
-/* The side panel mirrors the Agent Zero WebUI left panel. */
+/* The side panel mirrors the Agent Zero WebUI left panel. Like there, content runs
+   from 20px to 230px: 8px of panel, then 12px inside each row. */
 .dm-rail {
   position: relative;
   z-index: 1;
@@ -94,7 +106,7 @@ body {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  padding: var(--dm-page-gutter-y) 0.75rem 0.85rem;
+  padding: var(--dm-page-gutter) 0.5rem 1rem;
   border-right: 1px solid var(--color-border);
   background: var(--color-panel);
 }
@@ -109,54 +121,55 @@ body {
 .dm-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
 }
 
-/* Same width as the WebUI header wordmark, painted a quiet grey through a mask. */
+/* One asset: the lockup shows it whole, the wordmark only the lettering on its right. */
+.dm-lockup,
 .dm-wordmark {
-  display: block;
   flex: 0 0 auto;
-  width: calc(100% - 1.5rem);
-  max-width: 11.75rem;
-  aspect-ratio: 160.55 / 102;
-  margin: 1.35rem auto 1.6rem;
-  background-color: #7a7a7a;
-  -webkit-mask: url("assets/a0-launcher-stacked.svg") center / contain no-repeat;
-  mask: url("assets/a0-launcher-stacked.svg") center / contain no-repeat;
+  display: block;
+  background-color: var(--dm-brand-grey);
+  -webkit-mask: url("assets/a0-fullDark.svg") right / auto 34px no-repeat;
+  mask: url("assets/a0-fullDark.svg") right / auto 34px no-repeat;
+}
+
+/* Drawn 1:1 (209 by 34), where its edges land on whole pixels, inside a box as
+   tall as the page header, so logo and title, then navigation and content, line up. */
+.dm-lockup {
+  width: 209px;
+  height: 2.25rem;
+  margin: 0 0.75rem 1.5rem;
 }
 
 .dm-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.125rem;
+  margin: 0;
 }
 
 .dm-nav-item {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 0.75rem;
+  gap: 0.75rem;
+  width: 100%;
+  height: var(--dm-control-h);
+  padding: 0 0.75rem;
+  border: 0;
   border-radius: var(--dm-radius-max);
   background: transparent;
-  border: none;
   color: var(--color-text-muted);
   cursor: pointer;
-  font-family: "Rubik", Arial, Helvetica, sans-serif;
-  font-size: var(--dm-text-base);
-  font-weight: 500;
+  font: 400 var(--dm-text-base) "Rubik", Arial, Helvetica, sans-serif;
   text-align: left;
   transition: background 0.15s ease, color 0.15s ease;
-  width: 100%;
 }
 
 .dm-nav-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--dm-fill-hover);
   color: var(--color-text);
 }
 
@@ -166,7 +179,7 @@ body {
 }
 
 .dm-nav-item.active {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--dm-fill-active);
   color: var(--color-text);
 }
 
@@ -177,10 +190,6 @@ body {
 
 .dm-nav-item.active .dm-nav-icon {
   color: var(--dm-icon-blue);
-}
-
-.dm-nav-label {
-  font-weight: 500;
 }
 
 .dm-main {
@@ -195,45 +204,6 @@ body {
   padding: var(--dm-page-gutter-y) var(--dm-page-gutter-x);
 }
 
-.dm-resource-links {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.15rem;
-  margin-top: auto;
-  padding-top: 0.75rem;
-  min-width: 0;
-}
-
-.dm-resource-link {
-  width: 100%;
-  border: 0;
-  border-radius: var(--dm-radius-max);
-  background: transparent;
-  color: color-mix(in srgb, var(--color-text-muted) 92%, var(--color-text) 8%);
-  cursor: pointer;
-  font-family: "Rubik", Arial, Helvetica, sans-serif;
-  font-size: var(--dm-text-sm);
-  font-weight: 500;
-  line-height: 1.35;
-  padding: 0.42rem 0.75rem;
-  text-align: left;
-}
-
-.dm-resource-link:hover,
-.dm-resource-link:focus-visible {
-  color: var(--color-text);
-  background: rgba(255, 255, 255, 0.04);
-  outline: none;
-}
-
-.dm-rail-footer {
-  display: block;
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--dm-card-border);
-}
-
 .dm-tab-content {
   display: none;
   flex: 1 1 auto;
@@ -244,6 +214,197 @@ body {
   opacity: 0;
   overflow: hidden;
   transition: opacity 0.2s ease;
+}
+
+.dm-nav-hint {
+  margin-left: auto;
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-xs);
+  white-space: nowrap;
+}
+
+/* Every Instance, one click from open or from awake. Both groups scroll as one. */
+.dm-rail-instances {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-right: -0.5rem;
+  padding-right: calc(0.5rem - var(--dm-scrollbar-w));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.dm-rail-instances::-webkit-scrollbar {
+  width: var(--dm-scrollbar-w);
+}
+
+.dm-rail-instances::-webkit-scrollbar-track {
+  box-shadow: none;
+}
+
+/* A label for the group below it: nearer to its own rows than to those above. */
+.dm-rail-title {
+  flex: 0 0 auto;
+  margin: 1.5rem 0 0.5rem;
+  padding: 0 0.75rem;
+  color: var(--dm-text-quiet);
+  font-family: "Rubik", Arial, Helvetica, sans-serif;
+  font-size: var(--dm-text-xs);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.dm-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.dm-rail-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  height: var(--dm-control-h-sm);
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--dm-radius-max);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font: 400 var(--dm-text-base) "Rubik", Arial, Helvetica, sans-serif;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.dm-rail-item:hover {
+  background: var(--dm-fill-hover);
+}
+
+.dm-rail-item:focus-visible {
+  outline: 2px solid var(--dm-icon-blue);
+  outline-offset: -2px;
+}
+
+.dm-rail-item[aria-disabled] {
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.dm-rail-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--dm-icon-lg);
+  height: var(--dm-icon-lg);
+}
+
+.dm-rail-icon .material-symbols-outlined {
+  font-size: var(--dm-icon-md);
+}
+
+/* Without a chosen icon, the row carries the Agent Zero symbol in its card colour. */
+.dm-rail-icon.is-symbol::before {
+  content: "";
+  width: 0.95rem;
+  height: 0.82rem;
+  background: currentColor;
+  -webkit-mask: url("assets/darkSymbol.svg") center / 128% no-repeat;
+  mask: url("assets/darkSymbol.svg") center / 128% no-repeat;
+}
+
+.dm-rail-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-rail-word,
+.dm-rail-empty {
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-xs);
+}
+
+.dm-rail-word {
+  flex: 0 0 auto;
+}
+
+.dm-rail-empty {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+}
+
+/* Colour means awake, so a stopped Instance is grey, down to an uploaded icon. */
+.dm-rail-item.is-stopped {
+  color: var(--color-text-muted);
+}
+
+.dm-rail-item.is-stopped .dm-rail-icon {
+  color: var(--dm-brand-grey);
+}
+
+.dm-rail-item.is-stopped img {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+/* Pointing at one turns its icon into what a click does. */
+.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+
+.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) .dm-rail-icon > * {
+  display: none;
+}
+
+.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) .dm-rail-icon::before {
+  content: "play_arrow" / "";
+  width: auto;
+  height: auto;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+  color: var(--color-text);
+  font: 400 var(--dm-icon-lg) / 1 "Material Symbols Outlined";
+}
+
+.dm-resource-links {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0 0.375rem;
+}
+
+.dm-resource-link {
+  height: 1.5rem;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: var(--dm-radius-sm);
+  background: transparent;
+  color: var(--dm-text-quiet);
+  cursor: pointer;
+  font: 400 var(--dm-text-xs) "Rubik", Arial, Helvetica, sans-serif;
+  white-space: nowrap;
+}
+
+.dm-resource-link:hover {
+  color: var(--color-text);
+}
+
+.dm-resource-link:focus-visible {
+  outline: 2px solid var(--dm-icon-blue);
+  outline-offset: -2px;
+}
+
+.dm-rail-footer {
+  display: block;
+  padding-top: 1.5rem;
 }
 
 .dm-tab-content.active {
@@ -344,51 +505,13 @@ body {
   padding-left: 0.75rem;
 }
 
-.sv-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 2.15rem;
-}
-
-.dm-rail-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  min-width: 0;
-  padding: 0.42rem 0.75rem;
-  border: 0;
-  border-radius: var(--dm-radius-max);
-  background: transparent;
-  color: color-mix(in srgb, var(--color-text-muted) 92%, var(--color-text) 8%);
-  cursor: pointer;
-  font-family: "Rubik", Arial, Helvetica, sans-serif;
-  font-size: var(--dm-text-sm);
-  font-weight: 500;
-}
-
-.dm-rail-action .material-symbols-outlined {
-  font-size: var(--dm-icon-md);
-}
-
-.dm-rail-action:hover,
-.dm-rail-action:focus-visible {
-  color: var(--color-text);
-  background: rgba(255, 255, 255, 0.04);
-  outline: none;
-}
-
 .sv-update-slot {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
 }
 
 .sv-update-button {
-  min-width: 4.45rem;
-  min-height: 1.75rem;
-  padding: 0.25rem 0.7rem;
-  font-size: var(--dm-text-xs);
+  flex: 1 1 auto;
+  margin: 0.75rem 0.75rem 0;
 }
 
 .sv-update-button.is-hidden {
@@ -1027,6 +1150,12 @@ body {
 .btn-primary:hover:not(:disabled) {
   background: #3263c6;
   border-color: #3263c6;
+}
+
+.dm-empty .button {
+  display: flex;
+  width: fit-content;
+  margin: 1rem auto 0;
 }
 
 .dm-icon-button {
@@ -3864,6 +3993,14 @@ body.dm-instance-home-active .dm-page {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .is-onboarding.is-entering .dm-dialog,
+  .dm-runtime-step-icon.spin,
+  .dm-rail-icon .spin {
+    animation: none;
+  }
+}
+
 @keyframes sv-indeterminate {
   from {
     transform: translateX(-120%);
@@ -3874,69 +4011,6 @@ body.dm-instance-home-active .dm-page {
 }
 
 @media (max-width: 840px) {
-  .dm-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .dm-rail {
-    flex-direction: row;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.5rem var(--dm-page-gutter-x);
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .dm-sidebar {
-    flex-direction: row;
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .dm-wordmark {
-    width: 7.5rem;
-    aspect-ratio: 236 / 59;
-    margin: 0 0.5rem 0 0;
-    -webkit-mask-image: url("assets/a0-fullDark.svg");
-    mask-image: url("assets/a0-fullDark.svg");
-  }
-
-  .dm-nav-list {
-    flex-direction: row;
-    margin: 0;
-  }
-
-  .dm-nav-item {
-    width: auto;
-    padding: 0.55rem;
-  }
-
-  .dm-nav-label,
-  .dm-rail-action span:not(.material-symbols-outlined) {
-    display: none;
-  }
-
-  .dm-resource-links {
-    flex-direction: row;
-    margin: 0 0 0 auto;
-    padding-top: 0;
-  }
-
-  .dm-resource-link {
-    width: auto;
-    white-space: nowrap;
-  }
-
-  .dm-rail-footer {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  .dm-rail-action {
-    padding: 0.55rem;
-  }
 
   .dm-cards-grid {
     grid-template-columns: 1fr;
@@ -4010,6 +4084,71 @@ body.dm-instance-home-active .dm-page {
   #advancedPruneVolumesBtn,
   #saveSettingsBtn {
     width: 100%;
+  }
+}
+
+@media (max-width: 840px) {
+  .dm-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .dm-rail {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.5rem var(--dm-page-gutter);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .dm-sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  /* The lettering would be too small to read here, so only the symbol shows. */
+  .dm-lockup {
+    width: 2rem;
+    height: 2.25rem;
+    margin: 0 0.25rem 0 0;
+    -webkit-mask: url("assets/a0-fullDark.svg") left / auto 26px no-repeat;
+    mask: url("assets/a0-fullDark.svg") left / auto 26px no-repeat;
+  }
+
+  .dm-rail-instances {
+    display: none;
+  }
+
+  .dm-nav-list {
+    flex-direction: row;
+  }
+
+  .dm-nav-item {
+    width: auto;
+    padding: 0 0.5rem;
+  }
+
+  .dm-nav-label,
+  .dm-nav-hint {
+    display: none;
+  }
+
+  .sv-update-button {
+    margin: 0;
+  }
+
+  .dm-resource-links {
+    order: -1;
+    margin: 0;
+    padding: 0;
+  }
+
+  .dm-rail-footer {
+    display: flex;
+    align-items: center;
+    padding-top: 0;
   }
 }
 

@@ -470,9 +470,19 @@ function render(state) {
   }
 
   if (!entries.length) {
-    list.innerHTML = currentInstallFilter === "installed"
-      ? '<div class="dm-empty">No installed versions found.</div>'
-      : '<div class="dm-empty">No versions found. Refresh to try again.</div>';
+    const empty = document.createElement("div");
+    empty.className = "dm-empty";
+    empty.textContent = "No versions installed yet.";
+    if (!allEntries.length) {
+      empty.textContent = "The list of versions could not be loaded.";
+      const retry = document.createElement("button");
+      retry.className = "button";
+      retry.type = "button";
+      retry.textContent = "Try again";
+      retry.addEventListener("click", () => window.dockerManagerActions?.refresh?.());
+      empty.appendChild(retry);
+    }
+    list.appendChild(empty);
     return;
   }
 

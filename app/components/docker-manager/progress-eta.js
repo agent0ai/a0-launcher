@@ -60,13 +60,47 @@ function progressMetaText({
   return [percentText, etaText].filter(Boolean).join(" · ");
 }
 
+// Image pulls report download and extraction as separate 0-100 phases; the
+// level spans both, so nothing that shows it runs back between them.
+function progressLevel(progress = null) {
+  if (progress?.status !== "running" || progress.type === "runtime_setup") return null;
+  const phases = [percentValue(progress.downloadProgress), percentValue(progress.extractProgress)];
+  if (phases.every((phase) => phase === null)) return progress.indeterminate === true ? null : percentValue(progress.progress);
+  return (phases[0] ?? 0) / 2 + (phases[1] ?? 0) / 2;
+}
+
 function progressPresentedAsToast(progress = null) {
   return typeof progress?.presentation === "string" && progress.presentation.trim() === "toast";
 }
 
+function backgroundOperationForContainer(state, containerId) {
+  const id = String(containerId || "").trim();
+  if (!id) return null;
+  const operations = Array.isArray(state?.backgroundOperations) ? state.backgroundOperations : [];
+  return operations.find((operation) => {
+    if (!operation || operation.containerId !== id) return false;
+    return operation.status === "queued" || operation.status === "running";
+  }) || null;
+}
+
+function backgroundOperationLabel(operation) {
+  if (!operation) return "";
+  const queued = operation.status === "queued";
+  const message = !queued && typeof operation.message === "string" ? operation.message.trim() : "";
+  if (message) return message;
+  if (operation.type === "start") return queued ? "Queued start" : "Starting";
+  if (operation.type === "stop") return queued ? "Queued stop" : "Stopping";
+  if (operation.type === "restart") return queued ? "Queued restart" : "Restarting";
+  if (operation.type === "delete_instance") return queued ? "Queued delete" : "Deleting";
+  return queued ? "Queued" : "Working";
+}
+
 export {
+  backgroundOperationForContainer,
+  backgroundOperationLabel,
   estimateEtaText,
   percentValue,
+  progressLevel,
   progressMetaText,
   progressPresentedAsToast
 };

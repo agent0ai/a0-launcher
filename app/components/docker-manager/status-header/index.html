@@ -1,12 +1,11 @@
 <body>
-  <div class="sv-header">
-    <button id="refreshBtn" class="dm-rail-action" type="button" title="Refresh Instances and Versions">
-      <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-      <span>Refresh</span>
-    </button>
-    <span class="sv-update-slot" aria-live="polite">
-      <button id="launcherUpdateBtn" class="button confirm sv-update-button is-hidden" type="button" aria-hidden="true" tabindex="-1">Update</button>
-    </span>
-  </div>
+  <nav class="dm-resource-links" aria-label="Agent Zero resources">
+    <button class="dm-resource-link" type="button" data-resource-link="docs">Docs</button>
+    <button class="dm-resource-link" type="button" data-resource-link="apiDashboard">API Dashboard</button>
+    <button class="dm-resource-link" type="button" data-resource-link="support">Support</button>
+  </nav>
+  <span class="sv-update-slot" aria-live="polite">
+    <button id="launcherUpdateBtn" class="button confirm sv-update-button is-hidden" type="button" aria-hidden="true" tabindex="-1">Update Launcher</button>
+  </span>
   <script type="module" src="components/docker-manager/status-header/status-header.js"></script>
 </body>

@@ -104,7 +104,7 @@ function installDom() {
 }
 
 const dom = installDom();
-const { NAVIGATE_EVENT, bindProgrammaticNavigation, navigateToTab } = await import('./sidebar.js');
+const { NAVIGATE_EVENT, bindProgrammaticNavigation, navigateToTab, sidebarModel } = await import('./sidebar.js');
 
 test('empty navigation falls back to Instances as the default tab', () => {
   const events = [];
@@ -168,4 +168,53 @@ test('programmatic navigation requests use the same tab path', () => {
     userInitiated: false,
     source: 'test'
   });
+});
+
+test('the side panel lists what can be opened, then what can be started', () => {
+  const state = {
+    stateLoaded: true,
+    containers: [
+      { containerId: 'a', containerName: 'awake', state: 'running', instanceColor: 'green' },
+      { containerId: 'b', containerName: 'waking', state: 'exited' },
+      { containerId: 'c', containerName: 'asleep', state: 'exited' },
+      { containerId: 'd', containerName: 'leaving', state: 'exited' },
+      { containerId: 'e', containerName: 'dozing off', state: 'running' }
+    ],
+    remoteInstances: [
+      { id: 'up', name: 'server', url: 'https://up.example', health: { status: 'online' } },
+      { id: 'down', name: 'gone', url: 'https://down.example', health: { status: 'offline' } }
+    ],
+    backgroundOperations: [
+      { containerId: 'b', type: 'start', status: 'running' },
+      { containerId: 'd', type: 'delete_instance', status: 'running' },
+      { containerId: 'e', type: 'stop', status: 'running' }
+    ],
+    instanceTabs: { tabs: [{ kind: 'local', containerId: 'a' }, { kind: 'local', containerId: 'c' }] },
+    versions: [{ id: 'ready', availability: 'update_available' }, { id: 'latest', availability: 'installed', differsFromPublished: true }]
+  };
+  const model = sidebarModel(state);
+  const rows = (list) => list.map(({ name, word, pending }) => [name, word, pending]);
+
+  assert.deepEqual(rows(model.running), [
+    ['awake', 'Open', false],
+    ['waking', 'Starting', true],
+    ['dozing off', 'Stopping', true],
+    ['server', '', false]
+  ]);
+  assert.deepEqual(rows(model.stopped), [['asleep', '', false], ['leaving', 'Deleting', true]]);
+  assert.equal(model.running[0].tone.fg, '#86efac');
+  assert.equal(model.versionsHint, '', 'an Instance updates itself, so Versions announces no updates');
+  assert.equal(sidebarModel({ ...state, stateLoaded: false }).showRunning, false);
+  assert.equal(sidebarModel({ stateLoaded: true }).showRunning, false);
+});
+
+test('Versions shows an image download as one percentage across both phases', () => {
+  const hint = (progress) => sidebarModel({
+    progress: { status: 'running', type: 'install', ...progress }
+  }).versionsHint;
+  assert.equal(hint({ downloadProgress: 50, extractProgress: 0, progress: 50 }), '25%');
+  assert.equal(hint({ downloadProgress: 100, extractProgress: 0, progress: 0 }), '50%');
+  assert.equal(hint({ progress: null }), '');
+  assert.equal(hint({ type: 'runtime_setup', progress: 58 }), '');
+  assert.equal(hint({ status: 'failed', progress: 58 }), '');
 });

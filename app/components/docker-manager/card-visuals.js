@@ -107,6 +107,10 @@ function toneForSeed(seed, color = "") {
   return VERSION_TONES[hashText(seed) % VERSION_TONES.length];
 }
 
+function remoteInstanceVisualSeed(remote) {
+  return remote?.url || remote?.name || remote?.id || "remote";
+}
+
 function versionVisualLabel(value, fallback = "Version") {
   const raw = String(value || "").trim();
   if (!raw) return fallback;
@@ -171,5 +175,7 @@ export {
   isInstanceImageIcon,
   normalizedInstanceColorId,
   normalizedInstanceIconId,
+  remoteInstanceVisualSeed,
+  toneForSeed,
   versionVisualLabel
 };

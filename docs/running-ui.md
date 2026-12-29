@@ -103,7 +103,7 @@ Validate the docker manager end-to-end from the main page:
 - Container listing (state, name, image ref)
 - Volume listing + remove + prune
 - Counts summary
-- Refresh button
+- Automatic refresh when you come back to the launcher window
 - Open UI / Homepage buttons
 - Progress panel (during install/update operations)
 

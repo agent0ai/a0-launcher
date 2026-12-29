@@ -1,6 +1,6 @@
 <body>
   <aside class="dm-sidebar">
-    <span class="dm-wordmark" role="img" aria-label="Agent Zero Launcher"></span>
+    <span class="dm-lockup" role="img" aria-label="Agent Zero Launcher"></span>
     <nav class="dm-nav-list" aria-label="Launcher sections">
       <button class="dm-nav-item active" data-tab="sessions" type="button" title="Instances">
         <span class="material-symbols-outlined dm-nav-icon" aria-hidden="true">play_circle</span>
@@ -9,6 +9,7 @@
       <button class="dm-nav-item" data-tab="versions" type="button" title="Versions">
         <span class="material-symbols-outlined dm-nav-icon" aria-hidden="true">download</span>
         <span class="dm-nav-label">Versions</span>
+        <span id="versionsNavHint" class="dm-nav-hint" hidden></span>
       </button>
       <button class="dm-nav-item" data-tab="advanced" type="button" title="Advanced">
         <span class="material-symbols-outlined dm-nav-icon" aria-hidden="true">terminal</span>
@@ -19,11 +20,16 @@
         <span class="dm-nav-label">Settings</span>
       </button>
     </nav>
-    <nav class="dm-resource-links" aria-label="Agent Zero resources">
-      <button class="dm-resource-link" type="button" data-resource-link="docs">Docs</button>
-      <button class="dm-resource-link" type="button" data-resource-link="apiDashboard">API Dashboard</button>
-      <button class="dm-resource-link" type="button" data-resource-link="support">Support</button>
-    </nav>
+    <div class="dm-rail-instances">
+      <section id="sidebarRunning" aria-labelledby="sidebarRunningTitle" hidden>
+        <h2 id="sidebarRunningTitle" class="dm-rail-title">Running</h2>
+        <div id="sidebarRunningList" class="dm-rail-list"></div>
+      </section>
+      <section id="sidebarStopped" aria-labelledby="sidebarStoppedTitle" hidden>
+        <h2 id="sidebarStoppedTitle" class="dm-rail-title">Stopped</h2>
+        <div id="sidebarStoppedList" class="dm-rail-list"></div>
+      </section>
+    </div>
   </aside>
   <script type="module" src="components/docker-manager/sidebar/sidebar.js"></script>
 </body>

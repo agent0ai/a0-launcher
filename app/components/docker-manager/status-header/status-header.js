@@ -1,4 +1,5 @@
 import { byId } from "../component-utils.js";
+
 function hasLauncherUpdate(state) {
   const meta = state?.meta || {};
   return meta.launcherUpdateAvailable === true ||
@@ -35,14 +36,19 @@ function render(state) {
   }
 }
 
+function bindResourceLinks() {
+  document.querySelectorAll("[data-resource-link]").forEach((button) => {
+    if (button.dataset.boundResourceLink) return;
+    button.dataset.boundResourceLink = "1";
+    button.addEventListener("click", () => {
+      window.dockerManagerActions?.openResourceLink?.(button.dataset.resourceLink || "");
+    });
+  });
+}
+
 function bindActions() {
-  const refreshBtn = byId("refreshBtn");
   const updateBtn = byId("launcherUpdateBtn");
 
-  if (refreshBtn && !refreshBtn.dataset.bound) {
-    refreshBtn.dataset.bound = "1";
-    refreshBtn.addEventListener("click", () => window.dockerManagerActions?.refresh?.());
-  }
   if (updateBtn && !updateBtn.dataset.bound) {
     updateBtn.dataset.bound = "1";
     updateBtn.addEventListener("click", () => window.dockerManagerActions?.refresh?.());
@@ -56,6 +62,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   });
 
   bindActions();
+  bindResourceLinks();
   if (window.__dmLastState) render(window.__dmLastState);
 }
 

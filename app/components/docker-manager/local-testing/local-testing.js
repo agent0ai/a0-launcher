@@ -1,4 +1,4 @@
-import { createInstanceVisual } from "../card-visuals.js";
+import { createInstanceVisual, remoteInstanceVisualSeed } from "../card-visuals.js";
 import { openInstanceAppearanceDialog } from "../instance-appearance-dialog.js";
 import { openAddRemoteInstanceDialog, openConfigureRemoteInstanceDialog } from "../remote-instance-dialog.js";
 import {
@@ -6,7 +6,7 @@ import {
   openCreateLocalInstanceDialog
 } from "../run-instance-dialog.js";
 import { byId, closeDialog, escapeHtml } from "../component-utils.js";
-import { progressPresentedAsToast } from "../progress-eta.js";
+import { backgroundOperationForContainer, backgroundOperationLabel, progressPresentedAsToast } from "../progress-eta.js";
 import { isVisibleChannelEntry } from "../release-entries.js";
 
 let logsRequestSeq = 0;
@@ -208,28 +208,6 @@ function deleteInstanceStorageModel(instance = {}, state = {}) {
     deleteStorageLabel: storageKind === "folder" ? "Delete folder" : storageKind === "volume" ? "Delete volume" : "",
     openLabel: storageOpenButtonLabel(state?.runtime?.platform || state?.environment?.platform)
   };
-}
-
-function backgroundOperationForContainer(state, containerId) {
-  const id = String(containerId || "").trim();
-  if (!id) return null;
-  const operations = Array.isArray(state?.backgroundOperations) ? state.backgroundOperations : [];
-  return operations.find((operation) => {
-    if (!operation || operation.containerId !== id) return false;
-    return operation.status === "queued" || operation.status === "running";
-  }) || null;
-}
-
-function backgroundOperationLabel(operation) {
-  if (!operation) return "";
-  const queued = operation.status === "queued";
-  const message = !queued && typeof operation.message === "string" ? operation.message.trim() : "";
-  if (message) return message;
-  if (operation.type === "start") return queued ? "Queued start" : "Starting";
-  if (operation.type === "stop") return queued ? "Queued stop" : "Stopping";
-  if (operation.type === "restart") return queued ? "Queued restart" : "Restarting";
-  if (operation.type === "delete_instance") return queued ? "Queued delete" : "Deleting";
-  return queued ? "Queued" : "Working";
 }
 
 function backgroundOperationCanStop(operation) {
@@ -460,10 +438,6 @@ const CLONE_WORKSPACE_OPTIONS = Object.freeze([
     detail: "Workdir, uploads, downloads and API files."
   }
 ]);
-
-function remoteInstanceVisualSeed(remote) {
-  return remote?.url || remote?.name || remote?.id || "remote";
-}
 
 function remoteInstanceStatusModel(remote) {
   const status = String(remote?.health?.status || "").trim().toLowerCase();
