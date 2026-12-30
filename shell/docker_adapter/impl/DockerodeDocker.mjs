@@ -1080,7 +1080,7 @@ export class DockerodeDocker extends DockerInterface {
     } catch (error) {
       throw normalizeDockerError(error, { op: 'removeBindMountContents', env: this.#envSummary() });
     } finally {
-      if (helper) await Promise.resolve(helper.remove({ force: true })).catch(() => {});
+      if (helper) await Promise.resolve(helper.remove({ force: true, v: true })).catch(() => {});
     }
   }
 

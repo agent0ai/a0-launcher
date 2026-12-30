@@ -371,7 +371,7 @@ test('removeBindMountContents uses the existing image and always removes its hel
       }
     }],
     ['start'],
-    ['remove', { force: true }]
+    ['remove', { force: true, v: true }]
   ]);
 });
 
