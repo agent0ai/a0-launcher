@@ -7,6 +7,8 @@ const net = require('node:net');
 const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const zlib = require('node:zlib');
 const { app } = require('electron');
@@ -47,6 +49,8 @@ const RUNTIME_SETUP_RUNONCE_VALUE = 'AgentZeroLauncherResumeRuntimeSetup';
 const execFileAsync = promisify(execFile);
 const AGENT_ZERO_CONTAINER_ROOT = '/a0';
 const WORKSPACE_MOUNT_TARGET = '/a0/usr';
+const SANDBOX_STORE_TARGET = '/a0/sandboxes';
+const RUNTIME_ID_ENV_KEY = 'A0_PERSISTENT_RUNTIME_ID';
 const STORAGE_MODE_HOST_DIRECTORY = 'host_directory';
 const STORAGE_MODE_NAMED_VOLUME = 'named_volume';
 const STORAGE_MODE_EPHEMERAL = 'ephemeral';
@@ -3297,12 +3301,30 @@ function sourceCloneImageRef(inspect) {
   throw makeDockerManagerError('SOURCE_IMAGE_NOT_FOUND', 'The source Instance image is unavailable.');
 }
 
-function cloneEnvironment(env, hostConfig) {
-  const list = Array.isArray(env) ? [...env] : [];
-  const mountsSourceTree = (Array.isArray(hostConfig?.Mounts) && hostConfig.Mounts.some((mount) =>
+function mountsSourceTree(hostConfig) {
+  return (Array.isArray(hostConfig?.Mounts) && hostConfig.Mounts.some((mount) =>
     String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '') === '/a0')) ||
     (Array.isArray(hostConfig?.Binds) && hostConfig.Binds.some((bind) => /:\/a0(?::[^:]*)?$/u.test(String(bind))));
-  if (!mountsSourceTree) return list;
+}
+
+// Sandboxes belong to one runtime ID, so a clone cannot use the store its source has mounted.
+function isolateCloneSandboxes(createOptions) {
+  const hostConfig = createOptions.HostConfig;
+  if (Array.isArray(hostConfig.Mounts)) {
+    hostConfig.Mounts = hostConfig.Mounts.filter((mount) =>
+      String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '') !== SANDBOX_STORE_TARGET);
+  }
+  if (Array.isArray(hostConfig.Binds)) {
+    hostConfig.Binds = hostConfig.Binds.filter((bind) => !/:\/a0\/sandboxes\/*(?::[^:]*)?$/u.test(String(bind)));
+  }
+  if (mountsSourceTree(hostConfig)) {
+    createOptions.Volumes = { ...createOptions.Volumes, [SANDBOX_STORE_TARGET]: {} };
+  }
+}
+
+function cloneEnvironment(env, hostConfig) {
+  const list = Array.isArray(env) ? [...env] : [];
+  if (!mountsSourceTree(hostConfig)) return list;
 
   const countEntry = [...list].reverse().find((entry) => String(entry).startsWith('GIT_CONFIG_COUNT='));
   const count = countEntry ? Number(countEntry.slice('GIT_CONFIG_COUNT='.length)) : 0;
@@ -3527,6 +3549,43 @@ async function copySelectedWorkspaceData(docker, sourceContainerId, targetContai
     selectedCategories,
     fullWorkspace: false
   };
+}
+
+// Agent Zero derives its auth token from this ID. Always write one: some images ship an ID
+// and restore it into a workspace that has no .env.
+async function assignRuntimeId(docker, containerId, { keepExisting = false } = {}) {
+  let header = { mode: 0o644 };
+  let text = '';
+  try {
+    const source = await docker.getContainerPathArchive(containerId, `${WORKSPACE_MOUNT_TARGET}/.env`);
+    const extract = tarStream.extract();
+    extract.on('entry', (entryHeader, stream, next) => {
+      header = entryHeader;
+      readStreamBuffer(stream, 1024 * 1024).then((data) => {
+        text = data.toString('utf8');
+        next();
+      }, next);
+    });
+    await pipeline(source, extract);
+  } catch (error) {
+    if (error?.code !== 'NOT_FOUND') throw error;
+  }
+
+  const lines = text.split('\n');
+  if (keepExisting && lines.some((line) => envLineKey(line) === RUNTIME_ID_ENV_KEY && !/=\s*$/.test(line))) return;
+  if (header.type && header.type !== 'file') {
+    if (keepExisting) return;
+    throw makeDockerManagerError('CLONE_ENV_UNSUPPORTED', 'This Instance cannot be cloned because /a0/usr/.env is not a regular file.');
+  }
+
+  const next = lines.filter((line) => envLineKey(line) !== RUNTIME_ID_ENV_KEY);
+  if (next[next.length - 1] === '') next.pop();
+  next.push(`${RUNTIME_ID_ENV_KEY}=${randomBytes(16).toString('hex')}`, '');
+
+  const pack = tarStream.pack();
+  pack.entry({ name: 'usr/.env', mode: header.mode, uid: header.uid, gid: header.gid }, next.join('\n'));
+  pack.finalize();
+  await docker.putContainerPathArchive(containerId, AGENT_ZERO_CONTAINER_ROOT, pack);
 }
 
 function makeDockerManagerError(code, message) {
@@ -4177,6 +4236,8 @@ async function buildCloneCreateOptions(inspect, containerId, imageRef, storagePr
   if (typeof config.StopSignal === 'string' && config.StopSignal) createOptions.StopSignal = config.StopSignal;
   if (Number.isFinite(Number(config.StopTimeout))) createOptions.StopTimeout = Math.max(0, Math.floor(Number(config.StopTimeout)));
 
+  if (options?.migrationSource !== true) isolateCloneSandboxes(createOptions);
+
   const workspaceStorage = await resolveWorkspaceStorage({
     preferences: storagePreferences || await stateStore.readStoragePreferences(),
     override: options?.storage || null,
@@ -4658,6 +4719,29 @@ async function connectInstance(id) {
   return openInstanceSession(kind === 'remote' ? await remoteInstanceTarget(key) : await localInstanceTarget(key));
 }
 
+// Docker fills a new volume from the image, so an ID found there is only the user's if the volume already existed.
+async function workspaceMayBeReused(docker, storage) {
+  if (storage.mode === STORAGE_MODE_NAMED_VOLUME) {
+    return (await docker.listVolumes()).some((volume) => volume.name === storage.volumeName);
+  }
+  return storage.mode === STORAGE_MODE_HOST_DIRECTORY && storage.hostPathMode === HOST_PATH_MODE_EXACT;
+}
+
+async function createAndStartInstance(docker, createOptions, workspaceStorage) {
+  const keepExisting = await workspaceMayBeReused(docker, workspaceStorage);
+  const created = await docker.createContainer(createOptions);
+  const containerId = created?.containerId;
+  if (!containerId) {
+    const err = new Error('Failed to create container');
+    err.code = 'CREATE_FAILED';
+    throw err;
+  }
+
+  await assignRuntimeId(docker, containerId, { keepExisting });
+  await docker.startContainer(containerId);
+  return containerId;
+}
+
 async function createAndStartActiveContainer(docker, imageRepo, tag, portPreferences, activationOptions = null, storagePreferences = null) {
   const activeName = retention.getActiveContainerName(imageRepo);
   const imageRef = imageRefForTag(imageRepo, tag);
@@ -4722,16 +4806,7 @@ async function createAndStartActiveContainer(docker, imageRepo, tag, portPrefere
     createOptions.Env = activationOptions.env;
   }
 
-  const created = await docker.createContainer(createOptions);
-  const containerId = created?.containerId;
-  if (!containerId) {
-    const err = new Error('Failed to create container');
-    err.code = 'CREATE_FAILED';
-    throw err;
-  }
-
-  await docker.startContainer(containerId);
-  return { containerId, name: activeName };
+  return { containerId: await createAndStartInstance(docker, createOptions, workspaceStorage), name: activeName };
 }
 
 function buildPortExposure(mappings) {
@@ -4813,16 +4888,7 @@ async function createAndStartManagedInstanceContainer(docker, imageRepo, tag, ac
     createOptions.Env = activationOptions.env;
   }
 
-  const created = await docker.createContainer(createOptions);
-  const containerId = created?.containerId;
-  if (!containerId) {
-    const err = new Error('Failed to create container');
-    err.code = 'CREATE_FAILED';
-    throw err;
-  }
-
-  await docker.startContainer(containerId);
-  return { containerId, name: containerName };
+  return { containerId: await createAndStartInstance(docker, createOptions, workspaceStorage), name: containerName };
 }
 
 async function createAndStartDeveloperContainer(docker, options, storagePreferences = null) {
@@ -5236,6 +5302,8 @@ async function cloneLocalInstance(containerId, options = {}) {
         );
       }
 
+      await assignRuntimeId(docker, createdContainerId);
+
       // Before its first start, and an error ends the clone: it must not act on what belongs to its source.
       await _instanceListener('instance-cloned', { id: `local:${createdContainerId}`, sourceId: `local:${target.containerId}` });
 
@@ -5248,7 +5316,7 @@ async function cloneLocalInstance(containerId, options = {}) {
       logDockerManagerError('cloneLocalInstance', error, { opId, containerId: id, sourceImageRef });
       try {
         if (docker && createdContainerId) {
-          await docker.deleteContainer(createdContainerId, { force: true });
+          await docker.deleteContainer(createdContainerId, { force: true, v: true });
         }
       } catch {
         // ignore cleanup failure
@@ -6595,6 +6663,8 @@ module.exports = {
     filterEnvTextForClone,
     filterSettingsJsonForClone,
     copySelectedWorkspaceData,
+    assignRuntimeId,
+    createAndStartInstance,
     workspaceTarEntryFromBackupEntry,
     buildAgentZeroBackupMetadata,
     createAgentZeroBackupZip,

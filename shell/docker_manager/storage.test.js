@@ -3,6 +3,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { pipeline } = require('node:stream/promises');
 const { test } = require('node:test');
 const tarStream = require('tar-stream');
 const yauzl = require('yauzl');
@@ -37,6 +38,8 @@ const {
   filterEnvTextForClone,
   filterSettingsJsonForClone,
   copySelectedWorkspaceData,
+  assignRuntimeId,
+  createAndStartInstance,
   workspaceTarEntryFromBackupEntry,
   buildAgentZeroBackupMetadata,
   createAgentZeroBackupZip,
@@ -718,8 +721,11 @@ test('clone create options replace source workspace mounts with a fresh workspac
     },
     HostConfig: {
       PortBindings: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '32080' }] },
-      Mounts: [{ Type: 'bind', Source: '/old/usr', Target: WORKSPACE_MOUNT_TARGET }],
-      Binds: ['/repo:/a0', '/old/other:/a0/other:rw', '/old/usr:/a0/usr:rw']
+      Mounts: [
+        { Type: 'bind', Source: '/old/usr', Target: WORKSPACE_MOUNT_TARGET },
+        { Type: 'volume', Source: 'old_sandboxes', Target: '/a0/sandboxes' }
+      ],
+      Binds: ['/repo:/a0', '/old/other:/a0/other:rw', '/old/usr:/a0/usr:rw', 'old_sandboxes:/a0/sandboxes:rw']
     }
   };
 
@@ -740,6 +746,7 @@ test('clone create options replace source workspace mounts with a fresh workspac
   assert.equal(options.HostConfig.Mounts[0].Target, WORKSPACE_MOUNT_TARGET);
   assert.equal(options.HostConfig.Mounts[0].Source, path.join(root, 'Main-clone', 'usr'));
   assert.deepEqual(options.HostConfig.Binds, ['/repo:/a0', '/old/other:/a0/other:rw']);
+  assert.deepEqual(options.Volumes, { '/a0/sandboxes': {} });
   assert.equal(options.HostConfig.PortBindings['80/tcp'][0].HostPort, '32123');
   assert.equal(options.Labels['a0.launcher.port.map'], '32123:80');
   assert.equal(options.Labels['a0.launcher.port.ui'], '32123');
@@ -772,7 +779,8 @@ test('migration replacement preserves a running source container settled port', 
       ExposedPorts: { '80/tcp': {} }
     },
     HostConfig: {
-      PortBindings: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] }
+      PortBindings: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] },
+      Binds: ['old_sandboxes:/a0/sandboxes']
     },
     NetworkSettings: {
       Ports: {
@@ -802,6 +810,7 @@ test('migration replacement preserves a running source container settled port', 
   assert.equal(options.Labels['a0.launcher.port.map'], '32769:80');
   assert.equal(options.Labels['a0.launcher.port.ui'], '32769');
   assert.equal(options.Labels['a0.launcher.cloneImageRef'], 'a0-launcher-clone:clone-test');
+  assert.deepEqual(options.HostConfig.Binds, ['old_sandboxes:/a0/sandboxes']);
 });
 
 test('clone workspace selection defaults to the full Agent Zero backup scope', () => {
@@ -1022,6 +1031,86 @@ test('selected clone workspace copy filters shared files and reserved plugin sta
   assert.ok(calls.some((call) => call[0] === 'copy' && call[1] === '/a0/usr/plugins/_model_config'));
   assert.equal(calls.some((call) => call[0] === 'copy' && call[1] === '/a0/usr/plugins/_oauth'), false);
   assert.ok(calls.some((call) => call[0] === 'copy' && call[1] === '/a0/usr/plugins/custom_plugin'));
+});
+
+function fakeEnvDocker(header, body) {
+  const written = [];
+  return {
+    written,
+    async getContainerPathArchive(_containerId, sourcePath) {
+      assert.equal(sourcePath, '/a0/usr/.env');
+      if (!header) throw Object.assign(new Error('missing'), { code: 'NOT_FOUND' });
+      const pack = tarStream.pack();
+      pack.entry({ name: '.env', ...header }, body);
+      pack.finalize();
+      return pack;
+    },
+    async putContainerPathArchive(_containerId, targetPath, archive) {
+      assert.equal(targetPath, '/a0');
+      const extract = tarStream.extract();
+      extract.on('entry', async (entryHeader, stream, next) => {
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        written.push({ header: entryHeader, text: Buffer.concat(chunks).toString('utf8') });
+        next();
+      });
+      await pipeline(archive, extract);
+    }
+  };
+}
+
+test('clone replaces the source runtime ID and keeps the rest of its .env', async () => {
+  const docker = fakeEnvDocker(
+    { mode: 0o600, uid: 1000, gid: 1000 },
+    '# notes\nAUTH_LOGIN=dev1\n\nA0_PERSISTENT_RUNTIME_ID=source-id\n\nAPI_KEY_OPENAI=sk-test\n'
+  );
+  await assignRuntimeId(docker, 'clone-id');
+  await assignRuntimeId(docker, 'clone-id');
+
+  const [first, second] = docker.written;
+  assert.match(first.text, /^# notes\nAUTH_LOGIN=dev1\n\n\nAPI_KEY_OPENAI=sk-test\nA0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/);
+  assert.notEqual(first.text, second.text);
+  assert.equal(first.header.name, 'usr/.env');
+  assert.deepEqual([first.header.mode, first.header.uid, first.header.gid], [0o600, 1000, 1000]);
+});
+
+test('clone without a .env still gets its own runtime ID', async () => {
+  const docker = fakeEnvDocker(null);
+  await assignRuntimeId(docker, 'clone-id');
+  assert.match(docker.written[0].text, /^A0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/);
+});
+
+test('clone refuses to replace a linked .env', async () => {
+  const docker = fakeEnvDocker({ type: 'symlink', linkname: '/run/secrets/a0.env' });
+  await assert.rejects(assignRuntimeId(docker, 'clone-id'), { code: 'CLONE_ENV_UNSUPPORTED' });
+  assert.equal(docker.written.length, 0);
+});
+
+test('new Instances get their own runtime ID and reused workspaces keep theirs', async () => {
+  const shipped = 'A0_PERSISTENT_RUNTIME_ID=shipped-id\n';
+  const start = async (storage, body, volumes = []) => {
+    const docker = fakeEnvDocker(body === null ? null : { mode: 0o644 }, body);
+    const calls = [];
+    docker.listVolumes = async () => { calls.push('list'); return volumes.map((name) => ({ name })); };
+    docker.createContainer = async () => { calls.push('create'); return { containerId: 'new-id' }; };
+    docker.startContainer = async () => { calls.push(`start after ${docker.written.length} writes`); };
+    assert.equal(await createAndStartInstance(docker, {}, storage), 'new-id');
+    return { calls, text: docker.written[0]?.text ?? null };
+  };
+  const volume = { mode: 'named_volume', volumeName: 'work' };
+  const exact = { mode: 'host_directory', hostPathMode: 'exact' };
+  const ownId = /^A0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/;
+
+  const created = await start(volume, shipped);
+  assert.match(created.text, ownId);
+  assert.deepEqual(created.calls, ['list', 'create', 'start after 1 writes']);
+  assert.match((await start({ mode: 'ephemeral' }, shipped)).text, ownId);
+  assert.match((await start({ mode: 'host_directory', hostPathMode: 'per_instance' }, null)).text, ownId);
+  assert.match((await start(exact, null)).text, ownId);
+  assert.match((await start(exact, 'A0_PERSISTENT_RUNTIME_ID=\n')).text, ownId);
+
+  assert.equal((await start(exact, shipped)).text, null);
+  assert.equal((await start(volume, shipped, ['work'])).text, null);
 });
 
 test('launcher backup metadata matches Agent Zero core /a0/usr backup shape', () => {
