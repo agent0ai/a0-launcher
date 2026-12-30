@@ -1,126 +1,105 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  activeTopologyNodeIdsFromTabs,
-  edgeStatusLabel,
-  graphElementsFromState,
-  placeNodes,
-  topologyStructureKey,
-  topologyState
-} from './topology-model.js';
+import { CARD, arrange, canLink, cardForNode, linkCondition, placeNodes, secondsText } from './topology-model.js';
+import { panelHtml } from './topology-panel.js';
 
-test('graphElementsFromState maps topology nodes and edges to Cytoscape elements', () => {
+const local = (id, extra = {}) => ({ id: `local:${id}`, kind: 'local', containerId: id, label: id.toUpperCase(), role: 'peer', state: 'running', ...extra });
+const link = (source, target, extra = {}) => ({ id: `${source}>${target}`, source: `local:${source}`, target: `local:${target}`, mode: 'local_network', status: 'ready', canConnect: true, ...extra });
+const connected = { status: 'connected', canConnect: false, canDisconnect: true };
+const remote = { id: 'remote:r1', kind: 'remote', instanceId: 'r1', label: 'VPS', url: 'https://vps.example/' };
+
+function viewOf(topology, extra = {}) {
+  return {
+    state: { topology }, nodeId: '', edgeId: '',
+    drafts: new Map(), purposeDrafts: new Map(), replies: new Map(), checks: new Map(), linkErrors: new Map(), connectWhenReady: new Map(),
+    sending: new Set(), checking: new Set(), connecting: new Set(), ...extra
+  };
+}
+
+test('a card shows the name, role and state its Instance has now', () => {
   const state = {
-    topology: {
-      nodes: [
-        {
-          id: 'local:abcdef',
-          kind: 'local',
-          label: 'Local A',
-          role: 'coordinator',
-          position: { x: 10, y: 20 },
-          instanceColor: 'green',
-          state: 'running',
-          versionTag: 'latest'
-        },
-        {
-          id: 'remote:remote_1',
-          kind: 'remote',
-          label: 'Remote B',
-          role: 'worker',
-          url: 'https://a0.example.com/'
-        }
-      ],
-      edges: [
-        {
-          id: 'edge_1',
-          source: 'local:abcdef',
-          target: 'remote:remote_1',
-          mode: 'metadata',
-          status: 'metadata',
-          label: 'Reference link'
-        }
-      ]
-    }
+    containers: [{ containerId: 'a', instanceIcon: 'code' }],
+    backgroundOperations: [{ containerId: 'b', type: 'start', status: 'running' }]
   };
-
-  const elements = graphElementsFromState(state);
-
-  assert.equal(elements.length, 3);
-  assert.deepEqual(elements[0].position, { x: 10, y: 20 });
-  assert.equal(elements[0].data.label, 'Local A');
-  assert.equal(elements[0].data.subtitle, 'running - latest');
-  assert.equal(elements[1].classes.includes('remote-node'), true);
-  assert.equal(elements[2].data.label, 'Reference');
+  const card = cardForNode(local('a', { role: 'coordinator' }), state);
+  assert.deepEqual([card.label, card.role, card.word, card.icon, card.awake], ['A', 'Coordinator', 'Running', 'code', true]);
+  assert.equal(cardForNode(local('a'), state).role, '', 'the usual role needs no mention');
+  assert.equal(cardForNode(local('a', { state: 'exited' }), state).word, 'Stopped');
+  assert.deepEqual([cardForNode(local('b', { state: 'exited' }), state).pending, cardForNode(local('b'), state).awake], [true, false]);
+  assert.equal(cardForNode(remote, { remoteInstances: [{ id: 'r1', health: { status: 'offline' } }] }).word, 'Offline');
 });
 
-test('edgeStatusLabel names connection states', () => {
-  assert.equal(edgeStatusLabel({ status: 'connected' }), 'Delegates to');
-  assert.equal(edgeStatusLabel({ status: 'missing_network' }), 'Network missing');
-  assert.equal(edgeStatusLabel({ mode: 'local_network' }), 'Not connected');
+test('an arrow says what it can do, not how Docker sees it', () => {
+  const nodes = [local('a'), local('b'), local('c', { state: 'exited' }), remote];
+  const state = { topology: { nodes } };
+  const tone = (edge) => linkCondition(edge, state);
+  assert.equal(tone(link('a', 'b', connected)).tone, 'on');
+  assert.deepEqual(tone(link('a', 'c', connected)), { tone: 'paused', text: 'Waiting for C' });
+  assert.equal(tone(link('a', 'c', { ...connected, status: 'not_attached' })).tone, 'paused', 'stopping is not a fault');
+  assert.equal(tone(link('a', 'b', { ...connected, status: 'not_attached' })).tone, 'problem');
+  assert.equal(tone(link('a', 'b')).tone, 'off');
+  assert.equal(tone(link('a', 'b', { status: 'missing_network', canDisconnect: true })).text, 'Needs reconnecting');
+  assert.equal(tone({ ...link('a', 'b'), source: 'remote:r1', mode: 'metadata', status: 'metadata' }).tone, 'note');
+  assert.equal(tone(link('a', 'gone')).text, 'Instance missing');
 });
 
-test('nodes wear the colour of their Instance card', () => {
-  const [custom, missing] = graphElementsFromState({ topology: { nodes: [
-    { id: 'local:abcdef', kind: 'local', containerId: 'abcdef', instanceColor: '#ff8800' },
-    { id: 'local:beef', kind: 'local', missing: true, instanceColor: 'green' }
-  ] } });
-  assert.equal(custom.data.border, '#ff8800');
-  assert.equal(missing.data.border, '#6b7280');
+test('only arrows that can work may be drawn', () => {
+  const state = { topology: { nodes: [local('a'), local('b'), remote], edges: [link('a', 'b')] } };
+  assert.equal(canLink(state, 'local:a', 'local:b'), false, 'already there');
+  assert.equal(canLink(state, 'local:b', 'local:a'), true, 'the other direction is its own arrow');
+  assert.equal(canLink(state, 'local:a', 'remote:r1'), true);
+  assert.equal(canLink(state, 'remote:r1', 'local:a'), false);
+  assert.equal(canLink(state, 'local:a', 'local:a'), false);
 });
 
-test('unplaced nodes get a stable place below the arranged ones', () => {
-  const elements = [
-    { group: 'nodes', data: { id: 'a' }, position: { x: 50, y: 80 } },
-    { group: 'nodes', data: { id: 'b' } },
-    { group: 'nodes', data: { id: 'c' } },
-    { group: 'edges', data: { id: 'e' } }
-  ];
-  assert.deepEqual(placeNodes(elements).map((element) => element.position), [{ x: 50, y: 80 }, { x: 50, y: 220 }, { x: 250, y: 220 }, undefined]);
+test('tidying puts teams left to right and never stacks two cards', () => {
+  const nodes = ['a', 'b', 'c', 'd', 'e', 'x', 'y', 'z', 'w'].map((id) => local(id));
+  const edges = [link('a', 'b'), link('a', 'c'), link('b', 'c'), link('d', 'e'), link('e', 'd')];
+  const at = arrange(nodes, edges);
+  assert.equal(at.size, nodes.length);
+  assert.ok(at.get('local:a').x < at.get('local:b').x);
+  assert.notEqual(at.get('local:d').x, at.get('local:e').x, 'a loop still has two columns');
+  const spots = [...at.values()];
+  for (const [i, p] of spots.entries()) {
+    for (const q of spots.slice(i + 1)) assert.ok(Math.abs(p.x - q.x) >= CARD.width || Math.abs(p.y - q.y) >= CARD.height);
+  }
+  assert.ok(Math.min(...['x', 'y', 'z', 'w'].map((id) => at.get(`local:${id}`).y)) > at.get('local:d').y);
 });
 
-test('topologyStructureKey ignores layout and status-only refresh changes', () => {
-  const base = {
-    nodes: [
-      { id: 'local:a', kind: 'local', label: 'A', position: { x: 10, y: 20 } },
-      { id: 'local:b', kind: 'local', label: 'B', position: { x: 80, y: 30 } }
-    ],
-    edges: [
-      { id: 'edge_1', source: 'local:a', target: 'local:b', mode: 'local_network', status: 'ready' }
-    ]
-  };
-  const moved = {
-    nodes: [
-      { id: 'local:a', kind: 'local', label: 'A', position: { x: 250, y: 180 } },
-      { id: 'local:b', kind: 'local', label: 'B', position: { x: 420, y: 210 } }
-    ],
-    edges: [
-      { id: 'edge_1', source: 'local:a', target: 'local:b', mode: 'local_network', status: 'connected' }
-    ]
-  };
-  const added = {
-    ...base,
-    nodes: [...base.nodes, { id: 'remote:r1', kind: 'remote', label: 'R1' }]
-  };
-
-  assert.equal(topologyStructureKey(base), topologyStructureKey(moved));
-  assert.notEqual(topologyStructureKey(base), topologyStructureKey(added));
+test('chosen places stay and new Instances land below them', () => {
+  const nodes = [local('a', { position: { x: 10, y: 20 } }), local('b')];
+  const at = placeNodes(nodes, [], new Map([['local:a', { x: 50, y: 60 }]]));
+  assert.deepEqual(at.get('local:a'), { x: 50, y: 60 });
+  assert.ok(at.get('local:b').y > 60 + CARD.height);
 });
 
-test('activeTopologyNodeIdsFromTabs maps open instance tabs to topology nodes', () => {
-  assert.deepEqual(activeTopologyNodeIdsFromTabs({
-    instanceTabs: {
-      activeTabId: 'tab-2',
-      tabs: [
-        { id: 'tab-1', kind: 'local', containerId: 'abcdef', active: false, loading: false },
-        { id: 'tab-2', kind: 'remote', instanceId: 'remote_1', active: false, loading: true },
-        { id: 'tab-3', kind: 'local', containerId: 'abcdef', active: false, loading: true },
-        { id: 'tab-4', kind: 'unknown', containerId: 'ignored', active: true }
-      ]
-    }
-  }), [
-    { nodeId: 'local:abcdef', active: false, loading: true },
-    { nodeId: 'remote:remote_1', active: true, loading: true }
-  ]);
+test('the panel offers the one step that helps', () => {
+  const nodes = [local('a'), local('b', { state: 'exited' }), remote];
+  const stopped = link('a', 'b');
+  assert.match(panelHtml(viewOf({ nodes, edges: [stopped] }, { edgeId: stopped.id })), /Start B and connect/);
+
+  const locked = { ...link('a', 'b'), id: 'e', target: 'remote:r1', mode: 'web' };
+  const linkErrors = new Map([['e', { code: 'TOPOLOGY_SIGN_IN_REQUIRED', message: 'VPS asks for a sign-in.' }]]);
+  const html = panelHtml(viewOf({ nodes, edges: [locked] }, { edgeId: 'e', linkErrors }));
+  assert.match(html, /VPS asks for a sign-in/);
+  assert.match(html, /Open VPS/);
+  assert.match(html, /Try again/);
+
+  assert.match(panelHtml(viewOf({ nodes, edges: [] })), /Draw an arrow/);
+  assert.doesNotMatch(panelHtml(viewOf({ nodes, edges: [] }, { nodeId: 'remote:r1' })), /data-add-target/, 'a remote cannot reach this computer');
+});
+
+test('names and replies cannot inject markup into the panel', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const nodes = [local('a', { label: evil, purpose: evil }), local('b', { label: evil })];
+  const edges = [link('a', 'b', connected)];
+  const replies = new Map([['edge:a>b', { ok: true, response: evil, from: evil }], ['node:local:a', { ok: false, error: evil }]]);
+  for (const extra of [{}, { nodeId: 'local:a' }, { edgeId: 'a>b' }]) {
+    assert.doesNotMatch(panelHtml(viewOf({ nodes, edges }, { replies, ...extra })), /<img/);
+  }
+});
+
+test('durations read like a person would say them', () => {
+  assert.deepEqual([secondsText(400), secondsText(2050), secondsText(61000), secondsText(null)], ['under a second', '2.0 s', '61 s', '']);
 });

@@ -1,185 +1,190 @@
 import { remoteInstanceVisualSeed, toneForSeed } from "../card-visuals.js";
+import { backgroundOperationForContainer, backgroundOperationLabel } from "../progress-eta.js";
 
-const MISSING_TONE = { fg: "#9ca3af", border: "#6b7280" };
+const CARD = Object.freeze({ width: 196, height: 66 });
+const COLUMN = CARD.width + 92;
+const ROW = CARD.height + 36;
+const GRID_COLUMN = CARD.width + 28;
+const GRID_COLUMNS = 3;
+const MISSING_COLOR = "#9ca3af";
+
+const ROLES = Object.freeze([
+  { id: "peer", label: "Teammate", hint: "Does its own work and passes on what fits others better." },
+  { id: "coordinator", label: "Coordinator", hint: "Splits the work, hands it out and combines the results." },
+  { id: "worker", label: "Worker", hint: "Does the work it gets and replies with the result." },
+  { id: "tool", label: "Specialist", hint: "Does one kind of task and replies with only the result." }
+]);
+
+function roleOf(node = {}) {
+  return ROLES.find((role) => role.id === node?.role) || ROLES[0];
+}
 
 function topologyState(state = {}) {
   const topology = state?.topology && typeof state.topology === "object" ? state.topology : {};
   return {
-    version: 1,
-    networkName: typeof topology.networkName === "string" ? topology.networkName : "a0-launcher-topology",
-    nodes: Array.isArray(topology.nodes) ? topology.nodes : [],
-    edges: Array.isArray(topology.edges) ? topology.edges : []
+    nodes: Array.isArray(topology.nodes) ? topology.nodes.filter((node) => node?.id) : [],
+    edges: Array.isArray(topology.edges) ? topology.edges.filter((edge) => edge?.id && edge.source && edge.target) : []
   };
 }
 
-// A node wears the colour of its Instance card.
-function nodeTone(node = {}) {
-  if (node.missing || node.available === false) return MISSING_TONE;
-  const seed = node.kind === "remote" ? remoteInstanceVisualSeed({ url: node.url, name: node.label }) : node.containerId || node.label;
-  const { fg } = toneForSeed(seed, node.instanceColor || "");
-  return { fg, border: fg };
-}
-
-function shortNodeKind(node = {}) {
-  if (node.kind === "remote") return "Remote";
-  return "Local";
-}
-
-function nodeSubtitle(node = {}) {
-  if (node.missing || node.available === false) return "Missing";
-  if (node.kind === "remote") return node.url || "Remote";
-  const state = typeof node.state === "string" && node.state ? node.state : "local";
-  const version = typeof node.versionTag === "string" && node.versionTag ? node.versionTag : "";
-  return version ? `${state} - ${version}` : state;
-}
-
-function edgeStatusLabel(edge = {}) {
-  const status = typeof edge.status === "string" ? edge.status : "";
-  if (status === "connected") return "Delegates to";
-  if (status === "metadata") return "Reference";
-  if (status === "missing_endpoint") return "Missing endpoint";
-  if (status === "missing_network") return "Network missing";
-  if (status === "network_conflict") return "Name conflict";
-  if (status === "not_attached") return "Not attached";
-  return edge.mode === "metadata" ? "Reference" : "Not connected";
-}
-
-function edgeClasses(edge = {}) {
-  const classes = ["topology-edge"];
-  const status = typeof edge.status === "string" ? edge.status : "";
-  if (status) classes.push(`status-${status.replace(/_/g, "-")}`);
-  if (edge.mode === "metadata") classes.push("metadata-edge");
-  return classes.join(" ");
-}
-
-function graphElementsFromState(state = {}) {
-  const topology = topologyState(state);
-  const elements = [];
-
-  for (const node of topology.nodes) {
-    if (!node?.id) continue;
-    const tone = nodeTone(node);
-    elements.push({
-      group: "nodes",
-      data: {
-        id: node.id,
-        label: node.label || "Instance",
-        subtitle: nodeSubtitle(node),
-        role: node.role || "peer",
-        kind: shortNodeKind(node),
-        fg: tone.fg,
-        border: tone.border,
-        missing: node.missing === true || node.available === false
-      },
-      classes: [
-        "topology-node",
-        node.kind === "remote" ? "remote-node" : "local-node",
-        node.missing || node.available === false ? "missing-node" : "",
-        `role-${node.role || "peer"}`
-      ].filter(Boolean).join(" "),
-      position: node.position && Number.isFinite(Number(node.position.x)) && Number.isFinite(Number(node.position.y))
-        ? { x: Number(node.position.x), y: Number(node.position.y) }
-        : undefined
-    });
-  }
-
-  for (const edge of topology.edges) {
-    if (!edge?.id || !edge.source || !edge.target) continue;
-    elements.push({
-      group: "edges",
-      data: {
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        label: edgeStatusLabel(edge),
-        name: edge.label || edgeStatusLabel(edge)
-      },
-      classes: edgeClasses(edge)
-    });
-  }
-
-  return elements;
-}
-
-// Nodes nobody has placed yet line up in rows of three below the ones that are.
-function placeNodes(elements = []) {
-  const placed = elements.filter((element) => element.position);
-  const top = placed.length ? Math.max(...placed.map((element) => element.position.y)) + 140 : 0;
-  const left = placed.length ? Math.min(...placed.map((element) => element.position.x)) : 0;
-  let index = 0;
-  return elements.map((element) => {
-    if (element.group !== "nodes" || element.position) return element;
-    const position = { x: left + (index % 3) * 200, y: top + Math.floor(index / 3) * 140 };
-    index += 1;
-    return { ...element, position };
-  });
-}
-
-function topologyStructureKey(topology = {}) {
-  const normalized = topologyState({ topology });
-  const nodeKey = normalized.nodes
-    .map((node) => [
-      node?.id || "",
-      node?.kind || "",
-      node?.available === false || node?.missing === true ? "missing" : "available"
-    ].join(":"))
-    .sort()
-    .join(",");
-  const edgeKey = normalized.edges
-    .map((edge) => [
-      edge?.id || "",
-      edge?.source || "",
-      edge?.target || "",
-      edge?.mode || ""
-    ].join(":"))
-    .sort()
-    .join(",");
-  return `${nodeKey}|${edgeKey}`;
-}
-
 function findTopologyNode(state = {}, nodeId = "") {
-  return topologyState(state).nodes.find((node) => node?.id === nodeId) || null;
+  return topologyState(state).nodes.find((node) => node.id === nodeId) || null;
 }
 
 function findTopologyEdge(state = {}, edgeId = "") {
-  return topologyState(state).edges.find((edge) => edge?.id === edgeId) || null;
+  return topologyState(state).edges.find((edge) => edge.id === edgeId) || null;
 }
 
-function activeTopologyNodeIdsFromTabs(state = {}) {
-  const snapshot = state?.instanceTabs && typeof state.instanceTabs === "object" ? state.instanceTabs : {};
-  const tabs = Array.isArray(snapshot.tabs) ? snapshot.tabs : [];
-  const activeTabId = typeof snapshot.activeTabId === "string" ? snapshot.activeTabId : "";
-  const byNodeId = new Map();
+function isMissing(node) {
+  return !node || node.missing === true || node.available === false;
+}
 
-  for (const tab of tabs) {
-    if (!tab || typeof tab !== "object") continue;
-    const kind = typeof tab.kind === "string" ? tab.kind : "";
-    if (kind !== "local" && kind !== "remote") continue;
-    const id = kind === "remote"
-      ? (typeof tab.instanceId === "string" ? tab.instanceId : "")
-      : (typeof tab.containerId === "string" ? tab.containerId : "");
-    if (!id) continue;
-
-    const nodeId = `${kind === "remote" ? "remote" : "local"}:${id}`;
-    const existing = byNodeId.get(nodeId) || { nodeId, active: false, loading: false };
-    const isActive = tab.active === true || (activeTabId && tab.id === activeTabId);
-    byNodeId.set(nodeId, {
-      nodeId,
-      active: existing.active || isActive,
-      loading: existing.loading || tab.loading === true
-    });
+// What an Instance is doing right now, in one word, and whether it can take part.
+function nodeCondition(node, state = {}) {
+  if (isMissing(node)) return { word: "Missing", awake: false, pending: false };
+  if (node.kind === "remote") {
+    const health = (state?.remoteInstances || []).find((remote) => remote?.id === node.instanceId)?.health?.status;
+    return health === "offline"
+      ? { word: "Offline", awake: false, pending: false }
+      : { word: "Remote", awake: true, pending: false };
   }
+  const operation = backgroundOperationForContainer(state, node.containerId);
+  if (operation) return { word: backgroundOperationLabel(operation), awake: false, pending: true };
+  const awake = String(node.state || "").toLowerCase() === "running";
+  return { word: awake ? "Running" : "Stopped", awake, pending: false };
+}
 
-  return [...byNodeId.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+// A card wears the colour and icon its Instance has everywhere else.
+function cardForNode(node, state = {}) {
+  const record = node.kind === "remote"
+    ? (state?.remoteInstances || []).find((remote) => remote?.id === node.instanceId)
+    : (state?.containers || []).find((container) => container?.containerId === node.containerId);
+  const seed = node.kind === "remote" ? remoteInstanceVisualSeed({ url: node.url, name: node.label }) : node.containerId || node.label;
+  const { word, awake, pending } = nodeCondition(node, state);
+  return {
+    id: node.id,
+    label: node.label || "Instance",
+    icon: (node.kind === "remote" ? record?.icon : record?.instanceIcon) || "",
+    color: isMissing(node) ? MISSING_COLOR : toneForSeed(seed, node.instanceColor || "").fg,
+    word,
+    awake,
+    pending,
+    missing: isMissing(node),
+    role: node.role && node.role !== "peer" ? roleOf(node).label : ""
+  };
+}
+
+// `tone` drives the arrow; `text` says the same in the panel.
+function linkCondition(edge, state = {}) {
+  const ends = [edge.source, edge.target].map((id) => findTopologyNode(state, id));
+  if (edge.status === "missing_endpoint" || ends.some(isMissing)) return { tone: "problem", text: "Instance missing" };
+  if (edge.mode === "metadata") return { tone: "note", text: "Note only" };
+  // Docker lets go of a stopped Instance and takes it back when it starts again.
+  const asleep = ends.find((node) => !nodeCondition(node, state).awake);
+  if (asleep && ["connected", "not_attached"].includes(edge.status)) return { tone: "paused", text: `Waiting for ${asleep.label}` };
+  if (edge.status === "connected") return { tone: "on", text: "Connected" };
+  return edge.canDisconnect ? { tone: "problem", text: "Needs reconnecting" } : { tone: "off", text: "Not connected" };
+}
+
+// Nothing remote can reach an Instance on this computer, and one arrow each way is enough.
+function canLink(state, sourceId, targetId) {
+  const source = findTopologyNode(state, sourceId);
+  const target = findTopologyNode(state, targetId);
+  if (sourceId === targetId || isMissing(source) || isMissing(target)) return false;
+  if (source.kind === "remote" && target.kind === "local") return false;
+  return !topologyState(state).edges.some((edge) => edge.source === sourceId && edge.target === targetId);
+}
+
+// Teams read left to right, from who asks to who does the work. Instances without
+// arrows wait in a grid below, so no arrow has to pass behind them.
+function arrange(nodes = [], edges = []) {
+  const ids = nodes.map((node) => node.id);
+  const known = new Set(ids);
+  const links = edges.filter((edge) => known.has(edge.source) && known.has(edge.target));
+  const depth = new Map();
+  const team = new Map();
+  for (const { source, target } of links) for (const id of [source, target]) if (!team.has(id)) team.set(id, id);
+  const find = (id) => (team.get(id) === id ? id : find(team.get(id)));
+  for (const { source, target } of links) team.set(find(source), find(target));
+
+  // Breadth first from the Instances nobody delegates to, so a loop still ends.
+  const visit = (starts) => {
+    const queue = starts.filter((id) => !depth.has(id));
+    for (const id of queue) depth.set(id, 0);
+    while (queue.length) {
+      const id = queue.shift();
+      for (const { source, target } of links) {
+        if (source !== id || depth.has(target)) continue;
+        depth.set(target, depth.get(id) + 1);
+        queue.push(target);
+      }
+    }
+  };
+  const targets = new Set(links.map((edge) => edge.target));
+  visit(ids.filter((id) => team.has(id) && !targets.has(id)));
+  for (const id of ids) if (team.has(id)) visit([id]);
+
+  const positions = new Map();
+  let top = 0;
+  for (const root of new Set([...team.keys()].map(find))) {
+    const columns = [];
+    for (const id of ids) if (team.has(id) && find(id) === root) (columns[depth.get(id)] ||= []).push(id);
+    const height = Math.max(...columns.map((column) => column?.length || 0));
+    columns.forEach((column, x) => column.forEach((id, y) => {
+      positions.set(id, { x: x * COLUMN, y: top + (y + (height - column.length) / 2) * ROW });
+    }));
+    top += height * ROW;
+  }
+  if (top) top += ROW / 2;
+  ids.filter((id) => !team.has(id)).forEach((id, index) => {
+    positions.set(id, { x: (index % GRID_COLUMNS) * GRID_COLUMN, y: top + Math.floor(index / GRID_COLUMNS) * ROW });
+  });
+  return positions;
+}
+
+function savedPosition(node) {
+  const x = Number(node?.position?.x);
+  const y = Number(node?.position?.y);
+  return node?.position && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+// Positions people chose stay. A new Instance lands below them; a map nobody has
+// touched yet is arranged as a whole.
+function placeNodes(nodes = [], edges = [], overrides = new Map()) {
+  const positions = new Map();
+  for (const node of nodes) {
+    const position = overrides.get(node.id) || savedPosition(node);
+    if (position) positions.set(node.id, position);
+  }
+  if (!positions.size) return arrange(nodes, edges);
+  const placed = [...positions.values()];
+  const left = Math.min(...placed.map((position) => position.x));
+  const top = Math.max(...placed.map((position) => position.y)) + ROW * 1.5;
+  nodes.filter((node) => !positions.has(node.id)).forEach((node, index) => {
+    positions.set(node.id, { x: left + (index % GRID_COLUMNS) * GRID_COLUMN, y: top + Math.floor(index / GRID_COLUMNS) * ROW });
+  });
+  return positions;
+}
+
+function secondsText(ms) {
+  const value = ms === null || ms === undefined ? NaN : Number(ms);
+  if (!Number.isFinite(value) || value < 0) return "";
+  return value < 1000 ? "under a second" : `${(value / 1000).toFixed(value < 10000 ? 1 : 0)} s`;
 }
 
 export {
-  activeTopologyNodeIdsFromTabs,
-  edgeStatusLabel,
+  CARD,
+  ROLES,
+  arrange,
+  canLink,
+  cardForNode,
   findTopologyEdge,
   findTopologyNode,
-  graphElementsFromState,
+  isMissing,
+  linkCondition,
+  nodeCondition,
   placeNodes,
-  topologyStructureKey,
+  roleOf,
+  secondsText,
   topologyState
 };

@@ -6,29 +6,29 @@
         <div id="dmTopologyStatus" class="dm-topology-status"></div>
       </div>
       <div class="dm-topology-actions">
-        <button id="dmTopologyNewNode" class="button" type="button" title="New node" aria-label="New node">
-          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
-          <span>New node</span>
+        <button id="dmTopologyAdd" class="button" type="button">
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>
+          <span>Add Instance</span>
         </button>
-        <button id="dmTopologyLink" class="button" type="button" title="Link nodes" aria-label="Link nodes">
-          <span class="material-symbols-outlined" aria-hidden="true">add_link</span>
-          <span>Link</span>
+        <button id="dmTopologyTidy" class="button dm-icon-button" type="button" title="Tidy up" aria-label="Tidy up">
+          <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
         </button>
-        <button id="dmTopologyFit" class="button icon-only" type="button" title="Fit graph" aria-label="Fit graph">
+        <button id="dmTopologyFit" class="button dm-icon-button" type="button" title="Show everything" aria-label="Show everything">
           <span class="material-symbols-outlined" aria-hidden="true">fit_screen</span>
         </button>
       </div>
     </div>
     <div class="dm-topology-body">
       <div class="dm-topology-graph-shell">
-        <div id="dmTopologyGraph" class="dm-topology-graph" role="img" aria-label="Instance topology graph"></div>
-        <div id="dmTopologyBubbles" class="dm-topology-bubbles hidden" aria-hidden="true"></div>
+        <div id="dmTopologyGraph" class="dm-topology-graph" aria-hidden="true"></div>
+        <div id="dmTopologyCards" class="dm-topology-cards" role="group" aria-label="Instances"></div>
+        <div id="dmTopologyBubbles" class="dm-topology-bubbles" aria-hidden="true"></div>
         <div id="dmTopologyEmpty" class="dm-topology-empty hidden">
-          <span class="material-symbols-outlined" aria-hidden="true">hub</span>
           <strong>No Instances yet</strong>
+          <span>Add two, then draw an arrow between them.</span>
         </div>
       </div>
-      <aside id="dmTopologyInspector" class="dm-topology-inspector" aria-live="polite"></aside>
+      <aside id="dmTopologyInspector" class="dm-topology-inspector" aria-label="Details"></aside>
     </div>
   </section>
   <script type="module" src="components/docker-manager/topology/topology.js"></script>

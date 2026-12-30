@@ -2066,9 +2066,9 @@ async function createTopologyEdge(edge = {}) {
   if (!api || typeof api.createTopologyEdge !== "function") return false;
   try {
     const res = await api.createTopologyEdge(edge && typeof edge === "object" ? edge : {});
-    return applyTopologyResult(res, "Topology link created.");
+    return applyTopologyResult(res);
   } catch (e) {
-    setBanner("error", e?.message || "Unable to create topology link");
+    setBanner("error", e?.message || "Unable to add the arrow");
     return false;
   }
 }
@@ -2078,54 +2078,47 @@ async function deleteTopologyEdge(edgeId = "") {
   if (!api || typeof api.deleteTopologyEdge !== "function") return false;
   try {
     const res = await api.deleteTopologyEdge(edgeId || "");
-    return applyTopologyResult(res, "Topology link removed.");
+    return applyTopologyResult(res, "Arrow removed.");
   } catch (e) {
-    setBanner("error", e?.message || "Unable to remove topology link");
+    setBanner("error", e?.message || "Unable to remove the arrow");
     return false;
   }
 }
 
+// The page shows these outcomes where the work was asked for, so a failure comes back
+// as a result instead of a toast.
+function topologyFailure(error, fallback) {
+  return { ok: false, code: error?.code || "", message: error?.message || fallback, error: error?.message || fallback };
+}
+
 async function connectTopologyEdge(edgeId = "") {
-  const api = window.dockerManagerAPI;
-  if (!api || typeof api.connectTopologyEdge !== "function") return false;
   try {
-    const res = await api.connectTopologyEdge(edgeId || "");
-    return applyTopologyResult(res, "Local Instances connected.");
+    const res = await window.dockerManagerAPI.connectTopologyEdge(edgeId);
+    if (isErrorResponse(res)) return topologyFailure(res);
+    applyTopologyResult(res);
+    return { ok: true };
   } catch (e) {
-    setBanner("error", e?.message || "Unable to connect Instances");
-    return false;
+    return topologyFailure(e, "The connection could not be made.");
   }
 }
 
 async function probeTopologyEdge(edgeId = "") {
-  const api = window.dockerManagerAPI;
-  if (!api || typeof api.probeTopologyEdge !== "function") return null;
   try {
-    const res = await api.probeTopologyEdge(edgeId || "");
-    if (isErrorResponse(res)) {
-      setBanner("error", res.message);
-      return null;
-    }
-    return res && typeof res === "object" ? res : null;
+    const res = await window.dockerManagerAPI.probeTopologyEdge(edgeId);
+    if (!res || isErrorResponse(res)) return topologyFailure(res, "No answer.");
+    return { ok: res.ok === true, error: res.probes?.find((probe) => !probe.ok)?.error || "" };
   } catch (e) {
-    setBanner("error", e?.message || "Unable to test A2A link");
-    return null;
+    return topologyFailure(e, "The connection could not be checked.");
   }
 }
 
 async function sendTopologyMessage(payload = {}) {
-  const api = window.dockerManagerAPI;
-  if (!api || typeof api.sendTopologyMessage !== "function") return null;
   try {
-    const res = await api.sendTopologyMessage(payload && typeof payload === "object" ? payload : {});
-    if (isErrorResponse(res)) {
-      setBanner("error", res.message);
-      return null;
-    }
-    return res && typeof res === "object" ? res : null;
+    const res = await window.dockerManagerAPI.sendTopologyMessage(payload);
+    // A reply carries the sent text as `message`, like an error response would.
+    return res && typeof res.ok === "boolean" ? res : topologyFailure(res, "The message could not be sent.");
   } catch (e) {
-    setBanner("error", e?.message || "Unable to send topology message");
-    return null;
+    return topologyFailure(e, "The message could not be sent.");
   }
 }
 
@@ -2134,7 +2127,7 @@ async function disconnectTopologyEdge(edgeId = "") {
   if (!api || typeof api.disconnectTopologyEdge !== "function") return false;
   try {
     const res = await api.disconnectTopologyEdge(edgeId || "");
-    return applyTopologyResult(res, "Local link disconnected.");
+    return applyTopologyResult(res);
   } catch (e) {
     setBanner("error", e?.message || "Unable to disconnect Instances");
     return false;
@@ -2146,7 +2139,7 @@ async function setTopologyNodeProfile(nodeId = "", profile = {}) {
   if (!api || typeof api.setTopologyNodeProfile !== "function") return false;
   try {
     const res = await api.setTopologyNodeProfile(nodeId || "", profile || {});
-    return applyTopologyResult(res, "Team profile saved.");
+    return applyTopologyResult(res);
   } catch (e) {
     setBanner("error", e?.message || "Unable to save the team profile");
     return false;
