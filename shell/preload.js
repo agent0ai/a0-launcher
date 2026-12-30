@@ -477,3 +477,16 @@ contextBridge.exposeInMainWorld('dockerManagerAPI', {
     return () => ipcRenderer.removeListener('docker-manager:progress', listener);
   }
 });
+
+// Every call resolves to `{ result }` or `{ error: { message, code } }`.
+contextBridge.exposeInMainWorld('pluginsAPI', {
+  list: () => ipcRenderer.invoke('plugins:list'),
+  install: (source) => ipcRenderer.invoke('plugins:install', { source }),
+  setEnabled: (name, enabled) => ipcRenderer.invoke('plugins:setEnabled', { name, enabled }),
+  update: (name) => ipcRenderer.invoke('plugins:update', { name }),
+  remove: (name, anyway) => ipcRenderer.invoke('plugins:remove', { name, anyway }),
+  openSource: (name) => ipcRenderer.invoke('plugins:openSource', { name }),
+  call: (name, action, payload) => ipcRenderer.invoke('plugins:call', { name, action, payload }),
+  onList: (callback) => ipcRenderer.on('plugins:list', (_event, list) => callback(list)),
+  onData: (callback) => ipcRenderer.on('plugins:data', (_event, change) => callback(change))
+});

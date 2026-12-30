@@ -19,6 +19,7 @@ This scope owns:
 - `shell/host_gateway.js`: supervised, newline-delimited JSON bridge to the installed `a0 gateway` child process.
 - `shell/a0_tag.js` and `shell/a0_tag_overlay.*`: A0 Tag lease/controller, tagged headless child contract, GNOME Wayland shortcut fallback, and the static shell-owned command/result surface.
 - `shell/a0_cli_install.js`: official A0 CLI installer command and release version policy used by Launcher CLI maintenance.
+- `shell/instance_session.js`: a signed-in session with an Instance's Web UI API. Its login never leaves the shell.
 - `shell/loading.html`: loading/error shell while content initializes.
 - `shell/launcher_update.js`: launcher update version formatting and legacy platform release-asset selection helpers.
 - `shell/launcher_updater_debug_release.js`: packaged updater metadata staging for DevTools-triggered upgrade, reinstall, and downgrade tests.
@@ -140,3 +141,4 @@ A0_LAUNCHER_LOCAL_REPO=/home/eclypso/a0/a0-launcher npm start
 
 - `/shell/docker_adapter/AGENTS.md`: generic Docker and Docker Hub adapter.
 - `/shell/docker_manager/AGENTS.md`: Agent Zero Docker Manager product layer.
+- `/shell/plugins/AGENTS.md`: plugin installation, loading, and serving.

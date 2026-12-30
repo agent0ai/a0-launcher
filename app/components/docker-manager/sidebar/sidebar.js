@@ -4,7 +4,7 @@ import { backgroundOperationForContainer, backgroundOperationLabel, progressLeve
 
 const STORAGE_KEY = "dm-active-tab";
 const DEFAULT_TAB = "sessions";
-const VALID_TABS = new Set(["versions", "sessions", "advanced", "settings"]);
+const VALID_TABS = new Set(["versions", "sessions", "plugins", "advanced", "settings"]);
 const TAB_ALIASES = new Map([["installs", "versions"]]);
 const NAVIGATE_EVENT = "dm:navigate";
 
@@ -12,7 +12,10 @@ let programmaticNavigationBound = false;
 
 function validTab(tab) {
   const normalized = TAB_ALIASES.get(tab) || tab;
-  return VALID_TABS.has(normalized) ? normalized : DEFAULT_TAB;
+  if (VALID_TABS.has(normalized)) return normalized;
+  // The page of a plugin is a tab for as long as the plugin shows it.
+  const plugin = String(normalized).startsWith("plugin:") && [...document.querySelectorAll(".dm-nav-item")].some((item) => item.dataset.tab === normalized);
+  return plugin ? normalized : DEFAULT_TAB;
 }
 
 function getActiveTab() {
@@ -219,6 +222,8 @@ if (document.readyState === "loading") {
 
 export {
   NAVIGATE_EVENT,
+  bindNav,
+  getActiveTab,
   bindProgrammaticNavigation,
   navigateToTab,
   sidebarModel

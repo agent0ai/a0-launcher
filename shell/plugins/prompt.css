@@ -1,0 +1,97 @@
+.dm-dialog-title,
+.dm-dialog-copy,
+.plugin-source {
+  overflow-wrap: anywhere;
+}
+
+.dm-dialog p {
+  margin: 0;
+}
+
+.plugin-header {
+  justify-content: flex-start;
+  gap: 1rem;
+}
+
+.plugin-header > div {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.plugin-thumbnail {
+  flex: 0 0 auto;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--dm-radius-card);
+  object-fit: cover;
+}
+
+.plugin-source {
+  color: var(--color-text-muted);
+  font-family: "Roboto Mono", monospace;
+  font-size: var(--dm-text-xs);
+}
+
+.dm-dialog-body {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 1rem;
+  overflow: hidden;
+}
+
+.plugin-words {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  overflow-y: auto;
+}
+
+.plugin-warning {
+  color: var(--color-warning-text);
+}
+
+/* The next picture peeks in from the side. */
+.plugin-screenshots {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-snap-type: x mandatory;
+}
+
+.plugin-screenshots img {
+  flex: 0 0 92%;
+  width: 92%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--dm-radius-card);
+  background: var(--dm-fill-hover);
+  object-fit: contain;
+  scroll-snap-align: start;
+}
+
+.plugin-screenshots img:only-child {
+  flex-basis: 100%;
+}
+
+.plugin-caution {
+  display: flex;
+  gap: 0.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--dm-text-base);
+  line-height: 1.45;
+}
+
+.plugin-caution strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.plugin-caution .material-symbols-outlined {
+  flex: 0 0 auto;
+  color: var(--color-warning-text);
+  font-size: var(--dm-icon-lg);
+}
+
+.plugin-code {
+  margin-right: auto;
+}

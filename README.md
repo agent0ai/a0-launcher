@@ -19,6 +19,8 @@ It is intentionally small at the shell boundary: renderer code expresses user in
 - Installs and maintains the official A0 CLI, with per-Instance actions to open it or run installation/update explicitly.
 - Offers opt-in, tab-leased Host access for local files, browser, and computer control without making CLI installation part of Instance setup.
 
+Plugins add more: open **Plugins** in the side panel, or read [docs/plugins.md](docs/plugins.md) to write one.
+
 ## Tab Shortcuts
 
 - **Ctrl+1..9** (Windows/Linux) or **Cmd+1..9** (macOS): select that tab position, counting Launcher as tab 1.

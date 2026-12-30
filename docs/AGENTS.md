@@ -13,6 +13,7 @@ This scope owns:
 - `running-ui.md`: notes for running and validating the launcher UI.
 - `res/launcher-installation.png`: installation screenshot displayed below the root README title.
 - `faq-integration.md`: integration-oriented FAQ and user guidance.
+- `plugins.md`: how to add Launcher plugins, and the contract for writing and publishing them.
 - `runtime-troubleshooting.md`: user-facing runtime detection and repair notes for Docker-compatible endpoints, Docker contexts, and setup fallback paths.
 - `release-todos.md`: current artifact, Windows runtime matrix, installer/updater, Instance-surface, and CLI release checks, with dated verification results. Keep observed verification limits explicit, especially simulated host absence and ARM64 packaging versus native execution.
 

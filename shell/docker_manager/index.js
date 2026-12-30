@@ -22,6 +22,7 @@ const { toErrorResponse, mapDockerInterfaceErrorToUiMessage } = require('./error
 const { isSemverReleaseTag, compareReleaseTagsDescending } = require('./release_tags');
 const { runtimeSetupProgressPatch, imagePullProgressPatch } = require('./progress');
 const { normalizeHostAccessInstance } = require('../host_access');
+const { normalizeAgentZeroBaseUrl, openInstanceSession } = require('../instance_session');
 
 const DEFAULT_IMAGE_REPO = 'agent0ai/agent-zero';
 const DEFAULT_GITHUB_REPO = 'agent0ai/agent-zero';
@@ -4494,10 +4495,12 @@ async function addRemoteInstance(remoteInstance) {
 }
 
 async function deleteRemoteInstance(id) {
+  const departed = await remoteInstanceTarget(id).catch(() => null);
   const result = await stateStore.deleteRemoteInstance(id);
   if (Array.isArray(_cachedState?.remoteInstances)) {
     publishCachedState({ remoteInstances: _cachedState.remoteInstances.filter((remote) => remote?.id !== id) });
   }
+  if (departed) void notifyInstanceListener('instance-removed', { id: `remote:${id}`, connect: () => openInstanceSession(departed) });
   return result;
 }
 
@@ -4509,6 +4512,7 @@ async function renameRemoteInstance(id, name) {
     url: found.url
   });
   patchCachedRemoteInstance(saved.id, saved);
+  void notifyInstanceListener('instance-renamed', { id: `remote:${saved.id}` });
   return saved;
 }
 
@@ -4544,11 +4548,17 @@ async function updateRemoteInstance(id, patch = {}) {
   if (Object.prototype.hasOwnProperty.call(patch, 'allowUntrustedCertificate')) {
     next.allowUntrustedCertificate = patch.allowUntrustedCertificate === true;
   }
+  const before = await remoteInstanceTarget(found.id);
   const saved = await stateStore.writeRemoteInstance(next);
   if (saved.url !== found.url || saved.allowUntrustedCertificate !== found.allowUntrustedCertificate) {
     instanceHealthCache.delete(`remote:${saved.id}`);
   }
   patchCachedRemoteInstance(saved.id, saved);
+  const moved = new URL(saved.url).origin !== new URL(found.url).origin;
+  void notifyInstanceListener(moved ? 'instance-moved' : 'instance-renamed', {
+    id: `remote:${saved.id}`,
+    ...(moved ? { connect: () => openInstanceSession(before) } : {})
+  });
   return saved;
 }
 
@@ -4581,6 +4591,71 @@ async function clearRemoteInstanceCredentials(id) {
 async function getRemoteInstanceCredentials(id) {
   const found = await getRemoteInstance(id);
   return await stateStore.readRemoteInstanceCredentials(found.id);
+}
+
+// The one listener for what happens to Instances: the plugin host, set by the main process.
+let _instanceListener = async () => {};
+
+function setInstanceListener(listener) {
+  _instanceListener = listener;
+}
+
+async function notifyInstanceListener(event, payload) {
+  try {
+    await _instanceListener(event, payload);
+  } catch (error) {
+    logDockerManagerError('notifyInstanceListener', error, { event, id: payload.id });
+  }
+}
+
+// Holds the login as it is now, so an Instance can still be reached after it was removed here.
+async function remoteInstanceTarget(id) {
+  const remote = await getRemoteInstance(id);
+  const credentials = await getRemoteInstanceCredentials(remote.id).catch(() => null);
+  return {
+    kind: 'remote',
+    instanceId: remote.id,
+    url: remote.url,
+    label: remote.name || 'This Instance',
+    credentials: async () => credentials
+  };
+}
+
+async function localInstanceTarget(containerId) {
+  const id = assertContainerId(containerId);
+  const instance = (await listInstances()).find((item) => item.containerId === id);
+  if (!instance) throw Object.assign(new Error('Instance not found'), { code: 'INSTANCE_NOT_FOUND' });
+  let url = normalizeAgentZeroBaseUrl(instance.url);
+  if (!url && instance.state === 'running') url = normalizeAgentZeroBaseUrl(await getContainerUiUrl(id));
+  return { kind: 'local', containerId: id, url, label: instance.name, credentials: () => getLocalInstanceCredentials(id) };
+}
+
+// Every Instance as it is now, by one ID for local and remote ones: `local:<container>` or `remote:<id>`.
+async function listInstances() {
+  const imageRepo = getBackendImageRepo();
+  const [names, remotes, containers] = await Promise.all([
+    stateStore.readLocalInstanceNames(),
+    stateStore.readRemoteInstances(),
+    getManagedDocker(imageRepo).then((docker) => docker.listContainers(imageRepo)).catch(() => [])
+  ]);
+  return [
+    ...containers.filter((container) => container?.containerId).map((container) => ({
+      id: `local:${container.containerId}`,
+      kind: 'local',
+      containerId: container.containerId,
+      name: names[container.containerId] || container.instanceName || container.containerName || 'Local Instance',
+      state: String(container.state || '').toLowerCase(),
+      url: container.uiUrl || ''
+    })),
+    ...remotes.map((remote) => ({ id: `remote:${remote.id}`, kind: 'remote', instanceId: remote.id, name: remote.name || 'Remote Instance', state: '', url: remote.url }))
+  ];
+}
+
+// A signed-in conversation with an Instance's Web UI API. Its login never leaves the Launcher.
+async function connectInstance(id) {
+  const [, kind, key] = /^(local|remote):(.+)$/u.exec(String(id || '')) || [];
+  if (!kind) throw Object.assign(new Error('Instance not found'), { code: 'INSTANCE_NOT_FOUND' });
+  return openInstanceSession(kind === 'remote' ? await remoteInstanceTarget(key) : await localInstanceTarget(key));
 }
 
 async function createAndStartActiveContainer(docker, imageRepo, tag, portPreferences, activationOptions = null, storagePreferences = null) {
@@ -5161,6 +5236,9 @@ async function cloneLocalInstance(containerId, options = {}) {
         );
       }
 
+      // Before its first start, and an error ends the clone: it must not act on what belongs to its source.
+      await _instanceListener('instance-cloned', { id: `local:${createdContainerId}`, sourceId: `local:${target.containerId}` });
+
       updateOperationProgress({ headline: cloneHeadline, message: 'Starting clone', progress: null });
       await docker.startContainer(createdContainerId);
 
@@ -5456,6 +5534,7 @@ async function renameLocalInstance(containerId, name) {
   const saved = await stateStore.writeLocalInstanceName(id, name);
   const result = { containerId: id, instanceName: saved.name };
   patchCachedLocalInstance(id, { instanceName: result.instanceName });
+  void notifyInstanceListener('instance-renamed', { id: `local:${id}` });
   return result;
 }
 
@@ -5574,6 +5653,7 @@ async function deleteRetainedInstance(containerId) {
       await stateStore.deleteLocalInstanceName(id).catch(() => {});
       await stateStore.deleteLocalInstanceAppearance(id).catch(() => {});
       await stateStore.deleteLocalInstanceCredentials(id).catch(() => {});
+      void notifyInstanceListener('instance-removed', { id: `local:${id}` });
       finishOperation('completed', null);
       updateOperationProgress({ progress: 100, message: 'Deleted' });
     } catch (error) {
@@ -5639,6 +5719,7 @@ async function deleteLocalInstance(containerId, options = {}) {
       await stateStore.deleteLocalInstanceName(target.containerId).catch(() => {});
       await stateStore.deleteLocalInstanceAppearance(target.containerId).catch(() => {});
       await stateStore.deleteLocalInstanceCredentials(target.containerId).catch(() => {});
+      void notifyInstanceListener('instance-removed', { id: `local:${target.containerId}` });
       if (storageError) {
         const error = new Error('Instance deleted, but its /a0/usr folder could not be removed.');
         error.code = 'INSTANCE_DELETED_STORAGE_REMAINS';
@@ -6477,6 +6558,11 @@ module.exports = {
   removeVolume,
   pruneVolumes,
   getContainerUiUrl,
+  getDocker: () => getManagedDocker(getBackendImageRepo()),
+  getCachedState: () => _cachedState,
+  listInstances,
+  connectInstance,
+  setInstanceListener,
 
   _test: {
     WORKSPACE_MOUNT_TARGET,

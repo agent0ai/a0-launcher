@@ -125,6 +125,14 @@ test('empty navigation falls back to Instances as the default tab', () => {
   });
 });
 
+test('the page of a plugin is a tab only while the plugin shows it', () => {
+  assert.equal(navigateToTab('plugin:owner/repo'), 'sessions');
+  dom.navItems.push(new MiniElement('plugin:owner/repo', 'dm-nav-item'));
+  assert.equal(navigateToTab('plugin:owner/repo'), 'plugin:owner/repo');
+  assert.equal(dom.navItems.pop().classList.contains('active'), true);
+  assert.equal(navigateToTab('plugin:owner/repo'), 'sessions');
+});
+
 test('navigateToTab updates the visible tab and publishes navigation detail', () => {
   const events = [];
   window.addEventListener('dm:nav', (event) => events.push(event.detail));

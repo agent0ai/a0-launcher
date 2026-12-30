@@ -24,7 +24,9 @@ This scope owns:
 - `first-instance-setup/`: retired first image-pull defaults panel retained for compatibility while normal creation owns first Instance launch choices.
 - `setup-showcase/`: Agent Zero capability slideshow helper shown during the long Agent Zero image pull phase.
 - `onboarding/`: retired runtime setup banner files kept only for compatibility until they are removed.
-- `sidebar/`: side panel lockup, tab navigation, `dm:nav` event publication, and the Running and Stopped lists.
+- `clone-instance-dialog.js`: the Clone dialog, used by the Instances tab and by plugins.
+- `plugins/`: the Plugins page (`plugins.js`), and the pages of running plugins with the `launcher` object they receive (`plugin-pages.js`). `docs/plugins.md` is their contract. Without `window.pluginsAPI`, as in shells from before plugins, the Plugins entry stays hidden.
+- `sidebar/`: side panel lockup, tab navigation, including `plugin:<owner>/<repo>` tabs, `dm:nav` event publication, and the Running and Stopped lists.
 - `official-versions/`: Version cards, activation dialog, saved Instance defaults, port/env overrides, data-loss acknowledgement, and run/switch actions.
 - `local-testing/`: local containers, per-instance action menus, rename, colour and icon selection, launcher-saved credential controls for local and saved remote Instances, clone/log inspection controls, remote instance CRUD, and instance opening.
 - `advanced/`: tabbed Dockerfile/Compose project workspace, subordinate custom image runner, diagnostics, and storage-volume maintenance.
@@ -116,6 +118,7 @@ After component changes, run:
 ```bash
 node --check app/docker_manager.js
 node --test app/components/docker-manager/settings/settings.test.mjs
+node --test app/components/docker-manager/plugins/plugin-pages.test.mjs
 node --test app/components/docker-manager/sidebar/sidebar.test.mjs app/components/docker-manager/component-utils.test.mjs
 git diff --check
 ```

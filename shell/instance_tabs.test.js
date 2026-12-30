@@ -861,7 +861,7 @@ test('foreground and restore repaint the attached page without reloading or reve
   class Window extends EventEmitter {
     isDestroyed() { return false; }
     getContentBounds() { return { width: 1280, height: 900 }; }
-    webContents = { getZoomFactor: () => 1 };
+    webContents = { getZoomFactor: () => 1, setWindowOpenHandler: () => {} };
   }
   const context = vm.createContext({
     BrowserWindow: Window, path, __dirname, process, attachWindowDiagnostics: () => {},

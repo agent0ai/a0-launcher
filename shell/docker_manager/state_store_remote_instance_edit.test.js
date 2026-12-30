@@ -89,8 +89,12 @@ test('disabling trust clears shell and renderer caches without clearing credenti
   const credentialMetadata = { saved: true, username: 'review-user' };
   const current = { ...remote, launcherCredentials: credentialMetadata };
   const published = [];
+  const told = [];
   const context = vm.createContext({
     stateStore,
+    URL,
+    remoteInstanceTarget: async () => ({}),
+    notifyInstanceListener: async (event) => { told.push(event); },
     _cachedState: { remoteInstances: [current] },
     _refreshRequestSequence: 0,
     instanceHealthCache: new Map(),
@@ -117,4 +121,7 @@ test('disabling trust clears shell and renderer caches without clearing credenti
     assert.equal(trustedHostsFromRemoteInstances(published.at(-1).remoteInstances).has('cached.example.com'), enabled);
   }
   assert.equal(Object.hasOwn(await saved(remote.id), 'allowUntrustedCertificate'), false);
+
+  await context.updateRemoteInstance(remote.id, { url: 'https://moved.example.com/' });
+  assert.deepEqual([told[0], told.at(-1)], ['instance-renamed', 'instance-moved']);
 });

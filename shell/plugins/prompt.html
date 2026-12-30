@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; font-src 'self'; img-src file:; style-src 'self'; script-src 'self'; form-action a0-plugin-prompt:; base-uri 'none'"
+  >
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add plugin</title>
+  <link rel="stylesheet" href="../../app/a0ui/index.css">
+  <link rel="stylesheet" href="../../app/a0ui/vendor/google/google-icons.css">
+  <link rel="stylesheet" href="../../app/docker_manager.css">
+  <link rel="stylesheet" href="../credential_prompt.css">
+  <link rel="stylesheet" href="prompt.css">
+  <script src="prompt.js" defer></script>
+</head>
+<body>
+  <main class="dm-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="caution">
+    <header class="dm-dialog-header plugin-header">
+      <img class="plugin-thumbnail" data-src="thumbnail" alt="">
+      <div>
+        <h1 id="dialog-title" class="dm-dialog-title"><span data-verb="add">Add</span><span data-verb="update" hidden>Update</span> <span data-value="title"></span>?</h1>
+        <p class="plugin-source"><span data-value="name"></span> <span data-value="version"></span> <span data-value="replaces"></span><span data-verb="update" hidden> to </span><span data-value="revision"></span></p>
+      </div>
+    </header>
+
+    <section class="dm-dialog-body">
+      <!-- Only this part scrolls: nothing of the plugin's own may hide the source or the caution. -->
+      <div class="plugin-words" tabindex="-1">
+        <p class="dm-dialog-copy plugin-warning" data-value="warning"></p>
+        <p class="dm-dialog-copy" data-value="description"></p>
+        <div id="screenshots" class="plugin-screenshots" role="group" aria-label="Screenshots" tabindex="0" hidden></div>
+      </div>
+      <div id="caution" class="plugin-caution">
+        <span class="material-symbols-outlined" aria-hidden="true">gpp_maybe</span>
+        <p><strong>Checking this plugin is your responsibility.</strong> Agent Zero does not review or scan plugins. This is someone else's code, and it can do everything the Launcher can: use Docker, reach your files, and sign in to your Instances.</p>
+      </div>
+    </section>
+
+    <footer class="dm-dialog-footer">
+      <form class="plugin-code" method="get" action="a0-plugin-prompt://code">
+        <button class="button" type="submit"><span data-verb="add">View code</span><span data-verb="update" hidden>View changes</span></button>
+      </form>
+      <form method="get" action="a0-plugin-prompt://cancel">
+        <button class="button" type="submit" autofocus>Cancel</button>
+      </form>
+      <form method="get" action="a0-plugin-prompt://add">
+        <button class="button confirm" type="submit"><span data-verb="add">Add plugin</span><span data-verb="update" hidden>Update</span></button>
+      </form>
+    </footer>
+  </main>
+</body>
+</html>

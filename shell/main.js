@@ -10,6 +10,8 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const dockerManager = require('./docker_manager');
 const developerProjects = require('./developer_projects');
+const { PluginHost } = require('./plugins/host');
+const { download: downloadPlugin } = require('./plugins/github');
 const { createCertificateTrust } = require('./remote_certificate_trust');
 const {
   normalizeInstanceColor,
@@ -120,7 +122,8 @@ const USE_LOCAL_CONTENT_ENV_VAR = 'A0_LAUNCHER_USE_LOCAL_CONTENT';
 const PUBLIC_RESOURCE_LINKS = Object.freeze({
   docs: 'https://www.agent-zero.ai/p/docs/',
   apiDashboard: 'https://www.agent-zero.ai/p/community/api-dashboard/',
-  support: 'https://discord.gg/8bz37YKSwT'
+  support: 'https://discord.gg/8bz37YKSwT',
+  plugins: 'https://www.agent-zero.ai/p/launcher/plugins/'
 });
 const developerProjectCleanupOwners = new Set();
 
@@ -1384,6 +1387,7 @@ async function continueToAppContent() {
   instanceTabSessionPhase = 'pending';
   void a0TagController?.sync?.().catch?.(() => {});
   scheduleRuntimeSetupResume();
+  startPlugins();
   scheduleComputerUseSetupResume();
 }
 
@@ -1432,6 +1436,11 @@ function createWindow(mode = 'splash') {
   mainWindowMode = mode;
   mainWindowCreatedAt = Date.now();
   attachWindowDiagnostics(windowRef);
+  // Plugin pages live here too: what they open belongs in the browser, not in a window of the Launcher.
+  windowRef.webContents.setWindowOpenHandler(({ url }) => {
+    void openExternalIfSafe(url);
+    return { action: 'deny' };
+  });
   if (!isSplash) {
     for (const event of ['resize', 'focus', 'restore']) windowRef.on(event, applyActiveInstanceTabBounds);
   }
@@ -2266,9 +2275,9 @@ function instanceTabForWebRequest(details) {
   return null;
 }
 
-function showCredentialSavePrompt(owner) {
-  const width = 496;
-  const height = 226;
+// A question only the shell may ask: a page of its own, so nothing on the Launcher's page
+// can answer it. `decide` reads the answer from the address its buttons lead to.
+function showShellPrompt(owner, { file, title, height, decide, query = {}, width = 496 }) {
   const ownerBounds = owner.getBounds();
   const promptWindow = new BrowserWindow({
     width,
@@ -2277,7 +2286,7 @@ function showCredentialSavePrompt(owner) {
     y: Math.round(ownerBounds.y + (ownerBounds.height - height) / 2),
     parent: owner,
     modal: true,
-    title: 'Save credentials',
+    title,
     icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
     frame: false,
@@ -2298,18 +2307,18 @@ function showCredentialSavePrompt(owner) {
 
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (save) => {
+    const finish = (answer) => {
       if (settled) return;
       settled = true;
       if (!promptWindow.isDestroyed()) promptWindow.close();
-      resolve(save);
+      resolve(answer);
     };
 
     promptWindow.setMenuBarVisibility(false);
     promptWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     promptWindow.webContents.on('will-navigate', (event, url) => {
       event.preventDefault();
-      const decision = credentialSavePromptDecision(url);
+      const decision = decide(url);
       if (decision !== null) finish(decision);
     });
     promptWindow.webContents.on('before-input-event', (event, input) => {
@@ -2328,7 +2337,41 @@ function showCredentialSavePrompt(owner) {
       settled = true;
       resolve(false);
     });
-    promptWindow.loadFile(path.join(__dirname, 'credential_prompt.html')).catch(() => finish(false));
+    promptWindow.loadFile(path.join(__dirname, file), { query }).catch(() => finish(false));
+  });
+}
+
+function showCredentialSavePrompt(owner) {
+  return showShellPrompt(owner, {
+    file: 'credential_prompt.html',
+    title: 'Save credentials',
+    height: 226,
+    decide: credentialSavePromptDecision
+  });
+}
+
+function showPluginPrompt({ name, title, description, version, revision, replaces, warning, thumbnail, screenshots }, owner) {
+  const pictures = screenshots.map((file) => pathToFileURL(file).href);
+  return showShellPrompt(owner, {
+    file: 'plugins/prompt.html',
+    title: replaces ? 'Update plugin' : 'Add plugin',
+    width: pictures.length ? 640 : 496,
+    height: pictures.length ? 640 : 372,
+    query: {
+      name, title, description, version, warning,
+      revision: revision.slice(0, 7),
+      replaces: (replaces || '').slice(0, 7),
+      thumbnail: thumbnail && pathToFileURL(thumbnail).href,
+      screenshots: JSON.stringify(pictures)
+    },
+    decide: (url) => {
+      const answer = url.replace(/[/?]+$/u, '');
+      // The very commit that was downloaded, so what is read there is what would run here.
+      if (answer === 'a0-plugin-prompt://code') {
+        void openExternalIfSafe(`https://github.com/${name}/${replaces ? `compare/${replaces}...${revision}` : `tree/${revision}`}`);
+      }
+      return { 'a0-plugin-prompt://add': true, 'a0-plugin-prompt://cancel': false }[answer] ?? null;
+    }
   });
 }
 
@@ -4705,7 +4748,54 @@ dockerManager.events.on('state', (state) => {
     // ignore
   }
   void restoreInstanceTabSession(state);
+  void plugins.emit('state', state);
 });
+
+const plugins = new PluginHost({
+  root: path.join(USER_DATA_DIR, 'plugins'),
+  version: app.getVersion(),
+  services: {
+    state: dockerManager.getCachedState,
+    refresh: () => dockerManager.refreshDockerManager({ forceRefresh: false }),
+    docker: dockerManager.getDocker,
+    instances: dockerManager.listInstances,
+    connect: dockerManager.connectInstance
+  },
+  confirm: showPluginPrompt,
+  download: (source, folder) => downloadPlugin(source, folder, { fetch: net.fetch }),
+  paused: isTruthyEnv(process.env.A0_LAUNCHER_NO_PLUGINS),
+  onList: (list) => sendDockerManagerEvent('plugins:list', list),
+  onData: (change) => sendDockerManagerEvent('plugins:data', change)
+});
+dockerManager.setInstanceListener((event, payload) => plugins.emit(event, payload));
+
+// Once per launch.
+let pluginsStarted = false;
+function startPlugins() {
+  if (pluginsStarted) return;
+  pluginsStarted = true;
+  plugins.start().catch((error) => console.error('[plugins] could not start', error));
+}
+
+// Plugins are installed, switched and used from the Launcher's own page only.
+function handlePlugins(channel, run) {
+  ipcMain.handle(`plugins:${channel}`, async (event, body) => {
+    try {
+      if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('Plugins belong to the Launcher window.');
+      return { result: await run(isPlainObject(body) ? body : {}) };
+    } catch (error) {
+      return { error: dockerManager.toErrorResponse(error) };
+    }
+  });
+}
+
+handlePlugins('list', () => plugins.list());
+handlePlugins('install', ({ source }) => plugins.install(source, mainWindow));
+handlePlugins('setEnabled', ({ name, enabled }) => plugins.setEnabled(name, enabled === true));
+handlePlugins('update', ({ name }) => plugins.update(name, mainWindow));
+handlePlugins('openSource', ({ name }) => openExternalIfSafe(`https://github.com/${plugins.get(name).name}`));
+handlePlugins('remove', ({ name, anyway }) => plugins.remove(name, anyway === true));
+handlePlugins('call', ({ name, action, payload }) => plugins.call(name, action, payload));
 
 dockerManager.events.on('host-access-computer-use-enabled', (identity = {}) => {
   const key = hostAccessInstanceKey(identity.kind, identity.id);
@@ -5981,6 +6071,10 @@ app.whenReady().then(async () => {
   // Register the a0app:// protocol handler (must be inside whenReady).
   protocol.handle('a0app', (request) => {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/plugins/')) {
+      const file = plugins.asset(decodeURIComponent(url.pathname));
+      return file ? net.fetch(pathToFileURL(file).toString()) : new Response('Not found', { status: 404 });
+    }
     const contentRoot = USING_LOCAL_CONTENT
       ? path.join(LOCAL_REPO_DIR, 'app')
       : CONTENT_DIR;

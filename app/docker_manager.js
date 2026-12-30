@@ -672,7 +672,7 @@ let navRefreshTimer = 0;
 const handledRunCompletionOps = new Set();
 
 function scheduleNavRefresh(tab) {
-  if (!NAV_REFRESH_TABS.has(tab)) return;
+  if (!NAV_REFRESH_TABS.has(tab) && !tab.startsWith("plugin:")) return;
   window.clearTimeout(navRefreshTimer);
   navRefreshTimer = window.setTimeout(() => {
     navRefreshTimer = 0;

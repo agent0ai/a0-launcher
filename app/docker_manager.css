@@ -179,15 +179,18 @@ body {
   opacity: 1;
 }
 
+/* Plugins add entries, so both lists give way: neither pushes the other out. */
 .dm-nav-list {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 0.125rem;
-  margin: 0;
+  min-height: 0;
 }
 
 .dm-nav-item {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 0.75rem;
   width: 100%;
@@ -247,9 +250,13 @@ body {
 
 /* Every Instance, one click from open or from awake. Both groups scroll as one. */
 .dm-rail-instances {
-  flex: 1 1 auto;
-  min-height: 0;
-  margin-right: -0.5rem;
+  flex: 1 0 0;
+  min-height: 8rem;
+}
+
+.dm-nav-list,
+.dm-rail-instances {
+  margin: 0 -0.5rem 0 0;
   padding-right: calc(0.5rem - var(--dm-scrollbar-w));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -258,10 +265,12 @@ body {
   scrollbar-color: auto;
 }
 
+.dm-nav-list::-webkit-scrollbar,
 .dm-rail-instances::-webkit-scrollbar {
   width: var(--dm-scrollbar-w);
 }
 
+.dm-nav-list::-webkit-scrollbar-track,
 .dm-rail-instances::-webkit-scrollbar-track {
   box-shadow: none;
 }
@@ -452,6 +461,14 @@ body {
   min-width: 0;
 }
 
+.dm-plugin-page {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.dm-plugin-page > .section,
 .dm-tab-content > x-component > .section {
   flex: 1 1 auto;
   min-height: 0;
@@ -3811,4 +3828,100 @@ body.dm-instance-home-active .dm-page {
   .dm-developer-editor-shell {
     min-height: 10rem;
   }
+}
+
+.dm-plugins-page {
+  overflow-y: auto;
+}
+
+.dm-plugins-page > :not(.sv-card-head) {
+  max-width: var(--dm-column);
+}
+
+.dm-plugin-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.dm-plugins-page > .dm-plugins-caution {
+  margin: 0.5rem 0 1.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--dm-text-xs);
+  line-height: 1.45;
+}
+
+.dm-plugin-add .dm-field {
+  flex: 1 1 auto;
+}
+
+.dm-plugin {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--dm-card-border);
+  color: var(--color-text);
+  font-size: var(--dm-text-base);
+  line-height: 1.4;
+}
+
+.dm-plugin-picture {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--dm-radius-card);
+  background: var(--dm-fill-hover);
+  color: var(--color-text-muted);
+  font-size: var(--dm-icon-lg);
+  object-fit: cover;
+}
+
+.dm-plugin-text {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dm-plugin-text > strong {
+  font-weight: 500;
+}
+
+.dm-plugin-text > span,
+.dm-plugin-doing,
+.dm-plugins-empty {
+  color: var(--color-text-muted);
+}
+
+.dm-plugin-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  font-size: var(--dm-text-xs);
+}
+
+.dm-plugin-text > .dm-plugin-problem {
+  color: var(--color-warning-text);
+}
+
+.dm-plugin-text > .dm-plugin-problem.is-error {
+  color: var(--color-error-text);
+}
+
+.dm-plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: var(--dm-control-h-sm);
+}
+
+.dm-plugin.is-off img {
+  opacity: 0.5;
+}
+
+.dm-plugin.is-off .dm-plugin-text > strong {
+  color: var(--color-text-muted);
 }

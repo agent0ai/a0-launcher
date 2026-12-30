@@ -1,0 +1,18 @@
+<body>
+  <section class="section sv-card dm-plugins-page">
+    <div class="sv-card-head">
+      <h2 class="section-title sv-section-heading">Plugins</h2>
+      <button id="browsePlugins" class="button" type="button">Browse plugins</button>
+    </div>
+    <form id="addPluginForm" class="dm-plugin-add">
+      <div class="dm-field">
+        <label for="addPluginSource">GitHub repository</label>
+        <input id="addPluginSource" class="dm-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="owner/repository" required>
+      </div>
+      <button id="addPluginButton" class="button confirm" type="submit">Add</button>
+    </form>
+    <p class="dm-plugins-caution">Agent Zero does not review or scan plugins. Checking a plugin's code before you add or update it is your responsibility.</p>
+    <div id="pluginList"></div>
+  </section>
+  <script type="module" src="components/docker-manager/plugins/plugins.js"></script>
+</body>
