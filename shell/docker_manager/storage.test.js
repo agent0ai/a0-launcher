@@ -723,9 +723,10 @@ test('clone create options replace source workspace mounts with a fresh workspac
       PortBindings: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '32080' }] },
       Mounts: [
         { Type: 'bind', Source: '/old/usr', Target: WORKSPACE_MOUNT_TARGET },
-        { Type: 'volume', Source: 'old_sandboxes', Target: '/a0/sandboxes' }
+        { Type: 'volume', Source: 'old_sandboxes', Target: '/a0/sandboxes' },
+        { Type: 'volume', Source: 'old_tmp', Target: '/a0/tmp' }
       ],
-      Binds: ['/repo:/a0', '/old/other:/a0/other:rw', '/old/usr:/a0/usr:rw', 'old_sandboxes:/a0/sandboxes:rw']
+      Binds: ['/repo:/a0', '/old/other:/a0/other:rw', '/old/usr:/a0/usr:rw', 'old_sandboxes:/a0/sandboxes:rw', '/old/tmp:/a0/tmp']
     }
   };
 
@@ -746,7 +747,7 @@ test('clone create options replace source workspace mounts with a fresh workspac
   assert.equal(options.HostConfig.Mounts[0].Target, WORKSPACE_MOUNT_TARGET);
   assert.equal(options.HostConfig.Mounts[0].Source, path.join(root, 'Main-clone', 'usr'));
   assert.deepEqual(options.HostConfig.Binds, ['/repo:/a0', '/old/other:/a0/other:rw']);
-  assert.deepEqual(options.Volumes, { '/a0/sandboxes': {} });
+  assert.deepEqual(options.Volumes, { '/a0/sandboxes': {}, '/a0/tmp': {} });
   assert.equal(options.HostConfig.PortBindings['80/tcp'][0].HostPort, '32123');
   assert.equal(options.Labels['a0.launcher.port.map'], '32123:80');
   assert.equal(options.Labels['a0.launcher.port.ui'], '32123');
