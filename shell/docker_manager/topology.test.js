@@ -14,7 +14,7 @@ const {
   dropClonedTeam,
   writeRemoteTeamSkill,
   writeTeamSkill,
-  topologyMessagePayload,
+  askAgentZero,
   normalizeTopologyMessageResult,
   topologyRuntimeErrorFromLogLines,
   topologyLatestRunningA2aTaskIdFromLogLines,
@@ -137,12 +137,52 @@ test('an A2A test passes only when the agent card is served', async () => {
   assert.equal(missing.error, 'HTTP 404');
 });
 
-test('topologyMessagePayload builds Agent Zero message payloads', () => {
-  const payload = topologyMessagePayload('hello from topology', 'ctx-1');
+// Plays one Agent Zero chat: every poll returns the next [active, ...entries] of `script`.
+function agentZeroChat(script, { version = 0 } = {}) {
+  const calls = [];
+  const post = async (path, body) => {
+    calls.push([path, body]);
+    if (path === '/api/message_async') return { ok: true, responseJson: { context: body.context } };
+    if (body.log_from === 0 && version && calls.length === 1) return { ok: true, responseJson: { log_version: version, logs: [] } };
+    const [active, ...logs] = script.length > 1 ? script.shift() : script[0];
+    return { ok: true, responseJson: { log_version: (version += 1), log_progress_active: active, logs } };
+  };
+  return { session: { label: 'Planner', post }, calls };
+}
+const quick = { waitMs: 400, pollMs: 1 };
+const said = (no, type, content) => ({ no, type, content });
 
-  assert.equal(payload.text, 'hello from topology');
-  assert.equal(payload.context, 'ctx-1');
-  assert.match(payload.message_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+test('a question gets a chat of its own and waits until the agent is done', async () => {
+  const { session, calls } = agentZeroChat([
+    [false, said(0, 'response', 'Hello!')],
+    [true, said(1, 'user', 'Sum?'), said(2, 'code_exe', '1366')],
+    [true, said(3, 'response', 'It is')],
+    [false, said(3, 'response', 'It is 1366')]
+  ]);
+  const result = await askAgentZero(session, 'Sum?', '', quick);
+  assert.deepEqual([result.ok, result.pending, result.response], [true, false, 'It is 1366'], 'not the greeting, not a half-written answer');
+  assert.match(calls[0][1].context, /^[0-9a-f]{8}$/, 'never the chat someone else is using');
+  assert.equal(result.contextId, calls[0][1].context);
+});
+
+test('a follow-up stays in its chat and ignores earlier answers', async () => {
+  const { session, calls } = agentZeroChat([[false, said(8, 'user', 'And?'), said(9, 'response', 'New')]], { version: 7 });
+  const result = await askAgentZero(session, 'And?', 'chat1234', quick);
+  assert.equal(result.response, 'New');
+  assert.deepEqual(calls.map(([path, body]) => [path, body.context, body.log_from]), [
+    ['/api/poll', 'chat1234', 0], ['/api/message_async', 'chat1234', undefined], ['/api/poll', 'chat1234', 7]
+  ]);
+});
+
+test('unfinished, stopped, failed and unconfigured agents each say so', async () => {
+  const ask = (script) => askAgentZero(agentZeroChat(script).session, 'Hi', '', quick);
+  const user = said(0, 'user', 'Hi');
+  const slow = await ask([[true, user]]);
+  assert.deepEqual([slow.ok, slow.pending], [true, true]);
+  assert.match((await ask([[false, user]])).error, /Planner stopped without an answer/);
+  assert.equal((await ask([[false, user, said(1, 'error', 'No credit left')]])).error, 'No credit left');
+  const session = { label: 'Planner', post: async () => ({ ok: true, responseJson: { model_not_configured: true } }) };
+  assert.match((await askAgentZero(session, 'Hi', '', quick)).error, /has no model yet/);
 });
 
 test('normalizeTopologyMessageResult extracts response status and context', () => {
@@ -326,7 +366,7 @@ function fakeDocker(files, { running = true } = {}) {
     ensureContainerDirectory: async () => {},
     readContainerTextFile: async (_id, file) => files[file] ?? null,
     writeContainerTextFile: async (_id, file, text) => { files[file] = text; },
-    removeContainerDirectory: async (_id, dir) => {
+    removeContainerPath: async (_id, dir) => {
       if (!running) throw new Error('not running');
       for (const file of Object.keys(files)) if (file.startsWith(dir)) delete files[file];
     }
@@ -334,6 +374,7 @@ function fakeDocker(files, { running = true } = {}) {
 }
 
 const TEAM_FILE = '/a0/usr/skills/launcher-team/SKILL.md';
+const TEAM_INCLUDE = '/a0/usr/workdir/launcher-team.promptinclude.md';
 
 test('a team skill appears with a link and leaves with it', async () => {
   const files = {};
@@ -346,12 +387,13 @@ test('a team skill appears with a link and leaves with it', async () => {
   };
   await writeTeamSkill(fakeDocker(files), topology, 'local:aaa');
   assert.match(files[TEAM_FILE], /Worker/);
+  assert.match(files[TEAM_INCLUDE], /Worker/);
   await writeTeamSkill(fakeDocker(files), { ...topology, edges: [] }, 'local:aaa');
   assert.deepEqual(files, {});
 
-  files[TEAM_FILE] = 'old';
+  Object.assign(files, { [TEAM_FILE]: 'old', [TEAM_INCLUDE]: 'old' });
   await writeTeamSkill(fakeDocker(files, { running: false }), { ...topology, edges: [] }, 'local:aaa');
-  assert.equal(files[TEAM_FILE], '');
+  assert.deepEqual(files, { [TEAM_FILE]: '', [TEAM_INCLUDE]: '' });
 });
 
 test('a remote Instance gets and loses its team skill over its own API', async () => {
@@ -371,7 +413,10 @@ test('a remote Instance gets and loses its team skill over its own API', async (
 
   const alone = { ...topology, edges: [] };
   await writeRemoteTeamSkill(session({ ok: false, error: 'Skill directory not found' }), alone, 'remote:r1');
-  assert.deepEqual(calls[1], ['/api/skills', { action: 'delete', skill_path: '/a0/usr/skills/launcher-team' }]);
+  assert.deepEqual(calls.slice(-2), [
+    ['/api/skills', { action: 'delete', skill_path: '/a0/usr/skills/launcher-team' }],
+    ['/api/delete_work_dir_file', { path: TEAM_INCLUDE, currentPath: '/a0/usr/workdir' }]
+  ]);
   await assert.rejects(writeRemoteTeamSkill(session({ error: 'Disk full' }), topology, 'remote:r1'), /VPS did not save/);
 });
 

@@ -1,4 +1,5 @@
 import { remoteInstanceVisualSeed, toneForSeed } from "../card-visuals.js";
+import { escapeHtml } from "../component-utils.js";
 import { backgroundOperationForContainer, backgroundOperationLabel } from "../progress-eta.js";
 
 const CARD = Object.freeze({ width: 196, height: 66 });
@@ -166,16 +167,42 @@ function placeNodes(nodes = [], edges = [], overrides = new Map()) {
   return positions;
 }
 
+// Agents answer in Markdown. The panel shows its common parts; everything is escaped
+// first, so a reply can never add markup of its own.
+function replyHtml(text) {
+  const inline = (line) => line
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const source = String(text || "").replace(/<\/?latex>/g, "").trim();
+  return source.split(/^```.*$/m).map((part, index) => {
+    if (index % 2) return `<pre>${escapeHtml(part.replace(/^\n|\n$/g, ""))}</pre>`;
+    return escapeHtml(part).trim().split(/\n{2,}/).filter(Boolean).map((block) => `<p>${block.split("\n").map((line) => {
+      const heading = line.match(/^#{1,6}\s+(.*)$/);
+      return heading ? `<strong>${heading[1].replaceAll("**", "")}</strong>` : inline(line.replace(/^(\s*)[-*]\s+/, "$1• "));
+    }).join("\n")}</p>`).join("");
+  }).join("");
+}
+
+// One line for a speech bubble: the answer without its headings and marks.
+function bubbleText(text) {
+  const lines = String(text || "").replace(/<\/?latex>|\*\*|`/g, "").split("\n");
+  const body = lines.filter((line) => line.trim() && !/^#{1,6}\s/.test(line));
+  return (body.length ? body : lines).join(" ").replace(/\s+/g, " ").trim();
+}
+
 function secondsText(ms) {
   const value = ms === null || ms === undefined ? NaN : Number(ms);
   if (!Number.isFinite(value) || value < 0) return "";
-  return value < 1000 ? "under a second" : `${(value / 1000).toFixed(value < 10000 ? 1 : 0)} s`;
+  if (value < 1000) return "under a second";
+  const seconds = Math.round(value / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
 export {
   CARD,
   ROLES,
   arrange,
+  bubbleText,
   canLink,
   cardForNode,
   findTopologyEdge,
@@ -184,6 +211,7 @@ export {
   linkCondition,
   nodeCondition,
   placeNodes,
+  replyHtml,
   roleOf,
   secondsText,
   topologyState

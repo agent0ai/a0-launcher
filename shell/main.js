@@ -1636,7 +1636,7 @@ function sanitizeTopologyMessageResult(result) {
   };
   const cleanElapsedMs = (value) => {
     const ms = Number(value);
-    return Number.isFinite(ms) && ms >= 0 ? Math.min(60000, Math.floor(ms)) : null;
+    return Number.isFinite(ms) && ms >= 0 ? Math.min(3600000, Math.floor(ms)) : null;
   };
 
   const targetNodeId = cleanNodeId(result.targetNodeId);
@@ -1649,12 +1649,13 @@ function sanitizeTopologyMessageResult(result) {
     targetNodeId,
     edgeId: cleanEdgeId(result.edgeId),
     ok: result.ok === true,
+    pending: result.pending === true,
     statusCode: cleanStatusCode(result.statusCode),
     elapsedMs: cleanElapsedMs(result.elapsedMs),
     taskId: cleanText(result.taskId, 180),
     state: cleanText(result.state, 80),
     contextId: cleanText(result.contextId, 180),
-    response: cleanDisplayText(result.response, 4000),
+    response: cleanDisplayText(result.response, 20000),
     error: cleanDisplayText(result.error, 500),
     sentAt: cleanText(result.sentAt, 40)
   };

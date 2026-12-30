@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { CARD, arrange, canLink, cardForNode, linkCondition, placeNodes, secondsText } from './topology-model.js';
+import { CARD, arrange, bubbleText, canLink, cardForNode, linkCondition, placeNodes, replyHtml, secondsText } from './topology-model.js';
 import { panelHtml } from './topology-panel.js';
 
 const local = (id, extra = {}) => ({ id: `local:${id}`, kind: 'local', containerId: id, label: id.toUpperCase(), role: 'peer', state: 'running', ...extra });
@@ -12,7 +12,7 @@ const remote = { id: 'remote:r1', kind: 'remote', instanceId: 'r1', label: 'VPS'
 function viewOf(topology, extra = {}) {
   return {
     state: { topology }, nodeId: '', edgeId: '',
-    drafts: new Map(), purposeDrafts: new Map(), replies: new Map(), checks: new Map(), linkErrors: new Map(), connectWhenReady: new Map(),
+    drafts: new Map(), purposeDrafts: new Map(), replies: new Map(), chats: new Map(), checks: new Map(), linkErrors: new Map(), connectWhenReady: new Map(),
     sending: new Set(), checking: new Set(), connecting: new Set(), ...extra
   };
 }
@@ -100,6 +100,12 @@ test('names and replies cannot inject markup into the panel', () => {
   }
 });
 
+test('a reply reads like text, not like Markdown', () => {
+  const reply = '## Result\n\nThe sum of <latex>2^{1000}</latex> is **1366**.\n\n- ran `sum()`\n\n```python\nprint("**<b>**")\n```';
+  assert.equal(replyHtml(reply), '<p><strong>Result</strong></p><p>The sum of 2^{1000} is <strong>1366</strong>.</p><p>• ran <code>sum()</code></p><pre>print(&quot;**&lt;b&gt;**&quot;)</pre>');
+  assert.equal(bubbleText(reply).slice(0, 29), 'The sum of 2^{1000} is 1366. ');
+});
+
 test('durations read like a person would say them', () => {
-  assert.deepEqual([secondsText(400), secondsText(2050), secondsText(61000), secondsText(null)], ['under a second', '2.0 s', '61 s', '']);
+  assert.deepEqual([secondsText(400), secondsText(2050), secondsText(61000), secondsText(null)], ['under a second', '2 s', '1 min 1 s', '']);
 });

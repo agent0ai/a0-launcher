@@ -619,8 +619,8 @@ export class DockerInterface {
    * @param {string} directoryPath
    * @returns {Promise<{removed: boolean}>}
    */
-  async removeContainerDirectory(_containerId, _directoryPath) {
-    throw new Error('DockerInterface.removeContainerDirectory is abstract');
+  async removeContainerPath(_containerId, _directoryPath) {
+    throw new Error('DockerInterface.removeContainerPath is abstract');
   }
 
   /**

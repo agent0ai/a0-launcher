@@ -7,6 +7,7 @@ import {
   findTopologyNode,
   linkCondition,
   nodeCondition,
+  replyHtml,
   roleOf,
   secondsText,
   topologyState
@@ -62,17 +63,20 @@ function composer(view, key, placeholder, disabled = false) {
       <textarea class="dm-text-input" rows="2" maxlength="8000" aria-label="Message" placeholder="${escapeHtml(placeholder)}" data-draft="${escapeHtml(key)}" data-keep="draft:${escapeHtml(key)}"${disabled ? " disabled" : ""}>${escapeHtml(view.drafts.get(key) || "")}</textarea>
       <button class="button dm-icon-button confirm" type="submit" title="Send" aria-label="Send"${busy || disabled ? " disabled" : ""}>${icon(busy ? "progress_activity" : "arrow_upward", busy)}</button>
     </form>
-    ${busy ? notice("busy", "Working on it. This can take a few minutes.") : reply ? replyHtml(reply) : ""}`;
+    ${busy ? notice("busy", "Working on it. This can take a few minutes.") : reply ? answerHtml(reply, key, view.chats.has(key)) : ""}`;
 }
 
-function replyHtml(reply) {
+function answerHtml(reply, key, followUp) {
   if (!reply.ok) return notice("error", reply.error || "No reply.");
   if (reply.pending) return notice("busy", `${reply.from} accepted the work and is still on it. Open it to follow along.`);
   const time = secondsText(reply.elapsedMs);
   return `
     <div class="dm-topology-reply">
-      <span class="dm-topology-reply-from">${escapeHtml(reply.from)}${time ? `, ${escapeHtml(time)}` : ""}</span>
-      <div>${escapeHtml(reply.response || "Done, without a written reply.")}</div>
+      <div class="dm-topology-reply-from">
+        <span>${escapeHtml(reply.from)}${time ? `, ${escapeHtml(time)}` : ""}</span>
+        ${followUp ? `<button class="dm-text-button" type="button" data-action="new-chat" data-id="${escapeHtml(key)}">New chat</button>` : ""}
+      </div>
+      ${replyHtml(reply.response || "Done, without a written reply.")}
     </div>`;
 }
 

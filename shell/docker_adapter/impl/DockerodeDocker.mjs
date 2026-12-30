@@ -2209,11 +2209,11 @@ export class DockerodeDocker extends DockerInterface {
     }
   }
 
-  async removeContainerDirectory(containerId, directoryPath) {
+  async removeContainerPath(containerId, directoryPath) {
     const id = cleanDockerResourceName(containerId, 'containerId');
     const targetPath = path.posix.normalize(validateContainerFilePath(directoryPath)).replace(/\/+$/u, '');
-    if (!/^\/a0\/usr\/skills\/[a-z0-9-]+$/u.test(targetPath)) {
-      throw makeDockerInterfaceError('INVALID_INPUT', 'Only a skill directory can be removed');
+    if (!/^\/a0\/usr\/(?:skills\/[a-z0-9-]+|workdir\/[a-z0-9-]+\.promptinclude\.md)$/u.test(targetPath)) {
+      throw makeDockerInterfaceError('INVALID_INPUT', 'Only a skill directory or a prompt include can be removed');
     }
     try {
       const exec = await this.docker.getContainer(id).exec({
@@ -2227,7 +2227,7 @@ export class DockerodeDocker extends DockerInterface {
       return { removed: true };
     } catch (error) {
       throw normalizeDockerError(error, {
-        op: 'removeContainerDirectory',
+        op: 'removeContainerPath',
         containerId: id,
         directoryPath: targetPath,
         env: this.#envSummary()

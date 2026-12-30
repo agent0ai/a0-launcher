@@ -5,6 +5,7 @@ import { closeDialog, dialogCloseHtml, escapeHtml } from "../component-utils.js"
 import { createTopologyCanvas } from "./topology-canvas.js";
 import {
   arrange,
+  bubbleText,
   canLink,
   cardForNode,
   findTopologyEdge,
@@ -35,6 +36,7 @@ const view = {
   drafts: new Map(),
   purposeDrafts: new Map(),
   replies: new Map(),
+  chats: new Map(),
   sending: new Set(),
   checks: new Map(),
   checking: new Set(),
@@ -203,13 +205,17 @@ async function send(key) {
   const result = await actions().sendTopologyMessage?.({
     ...(via ? { edgeId: via.id, sourceNodeId: via.source } : {}),
     targetNodeId: targetId,
+    contextId: view.chats.get(key) || "",
     message
   }) || { ok: false };
   view.sending.delete(key);
+  // Follow-up questions stay in the chat the first one opened.
+  if (!via && result.contextId) view.chats.set(key, result.contextId);
   view.replies.set(key, { ...result, from: node(targetId)?.label || "Instance" });
   if (result.ok && view.drafts.get(key)?.trim() === message) view.drafts.delete(key);
-  if (result.ok && !result.pending) canvas?.say(targetId, result.response, "reply");
+  if (result.ok && !result.pending) canvas?.say(targetId, bubbleText(result.response), "reply");
   render();
+  panel.querySelector(".dm-topology-reply")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 async function saveProfile(id, patch) {
@@ -274,7 +280,13 @@ const panelActions = {
   open: openInstance,
   remove: (id) => actions().deleteTopologyEdge?.(id),
   connect,
-  check
+  check,
+  "new-chat": (key) => {
+    view.chats.delete(key);
+    view.replies.delete(key);
+    render();
+    panel.querySelector(`[data-draft="${CSS.escape(key)}"]`)?.focus();
+  }
 };
 
 function init() {

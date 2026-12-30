@@ -4249,7 +4249,7 @@ body.dm-instance-home-active .dm-page {
 
 .dm-topology-reply {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.625rem;
   padding: 0.75rem;
   border-radius: var(--dm-radius-card);
   background: var(--dm-fill-hover);
@@ -4257,14 +4257,26 @@ body.dm-instance-home-active .dm-page {
   line-height: 1.5;
 }
 
-.dm-topology-reply > div {
-  max-height: 18rem;
-  overflow-y: auto;
+.dm-topology-reply > :is(p, pre) {
+  min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
+.dm-topology-reply strong {
+  font-weight: 500;
+}
+
+.dm-topology-reply :is(code, pre) {
+  color: var(--color-text-muted);
+  font-size: var(--dm-text-xs);
+}
+
 .dm-topology-reply-from {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
   color: var(--dm-text-quiet);
   font-size: var(--dm-text-xs);
 }

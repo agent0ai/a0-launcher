@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { mergeTeamSecrets, teamForNode, teamSecretKey, teamSkillMarkdown } = require('./team_brief');
+const { mergeTeamSecrets, teamFiles, teamForNode, teamSecretKey, TEAM_INCLUDE_FILE, TEAM_SKILL_FILE } = require('./team_brief');
+
+const teamSkillMarkdown = (team) => teamFiles(team)[TEAM_SKILL_FILE];
 
 const link = (source, target) => ({
   source,
@@ -29,10 +31,19 @@ test('the arrow decides who may delegate to whom', () => {
 
 test('the source learns purpose, address and secret alias of its teammate', () => {
   const text = teamSkillMarkdown(teamForNode(topology, 'local:aaa'));
-  assert.match(text, /^---\nname: launcher-team\ndescription: "You are a coordinator\. Load to delegate work to: Worker \\"B\\""\n---\n/);
+  assert.match(text, /^---\nname: launcher-team\ndescription: "Your teammates, separate Agent Zeros\. Load to delegate to: Worker \\"B\\""\ntriggers: \[.*"Worker \\"B\\""\]\n---\n/);
   assert.match(text, /- \*\*Worker "B"\*\* \(worker\): Runs code and tests\n/);
   assert.ok(text.includes('`http://a0-bbb/a2a/t-§§secret(A0_TEAM_BBB)`'));
   assert.match(text, /Split the work/);
+});
+
+test('who can delegate knows it in every chat, others only when they look', () => {
+  const planner = teamFiles(teamForNode(topology, 'local:aaa'));
+  assert.ok(planner[TEAM_SKILL_FILE].endsWith(`\n\n${planner[TEAM_INCLUDE_FILE]}`));
+  assert.match(planner[TEAM_INCLUDE_FILE], /^# Your team\n/);
+  assert.match(planner[TEAM_INCLUDE_FILE], /`call_subordinate` never reaches them/);
+  assert.equal(teamFiles(teamForNode(topology, 'local:bbb'))[TEAM_INCLUDE_FILE], '');
+  assert.deepEqual(Object.values(teamFiles(null)), ['', '']);
 });
 
 test('a remote teammate is reached at its web address', () => {

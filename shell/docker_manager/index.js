@@ -5265,12 +5265,58 @@ async function topologyLatestRunningA2aTaskIdFromTargetLogs(docker, targetContai
   }
 }
 
-function topologyMessagePayload(message, contextId = '') {
-  return {
-    text: message,
-    context: typeof contextId === 'string' ? contextId : '',
-    message_id: randomUUID()
-  };
+// The answer in a chat's log: the last response or error after the last question,
+// once the agent has stopped working.
+function topologyAnswerFromLog(entries, active) {
+  const logs = [...entries.values()].sort((a, b) => a.no - b.no);
+  const asked = logs.findLastIndex((entry) => entry.type === 'user');
+  if (asked < 0 || active) return null;
+  return logs.slice(asked + 1).findLast((entry) => ['response', 'error'].includes(entry.type)) || null;
+}
+
+// Asks an agent in a chat of its own and follows the work. Without a chat ID, Agent Zero
+// would answer in whichever chat it opened first. Real work takes minutes, so this polls
+// instead of holding one request open.
+async function askAgentZero(session, message, contextId = '', { waitMs = 10 * 60 * 1000, pollMs = 1500 } = {}) {
+  const started = Date.now();
+  const chat = /^[A-Za-z0-9_-]{1,64}$/.test(contextId || '') ? contextId : randomUUID().replaceAll('-', '').slice(0, 8);
+  const outcome = (fields) => normalizeTopologyMessageResult({ elapsedMs: Date.now() - started, contextId: chat, ...fields });
+
+  let version = 0;
+  if (chat === contextId) {
+    version = Number((await session.post('/api/poll', { context: chat, log_from: 0 })).responseJson?.log_version) || 0;
+  }
+  const sent = await session.post('/api/message_async', { text: message, context: chat, message_id: randomUUID() }, 30000);
+  if (!sent.ok) return outcome(sent);
+  if (sent.responseJson?.model_not_configured) {
+    return outcome({ ok: false, error: `${session.label} has no model yet. Open it and choose one.` });
+  }
+
+  const entries = new Map();
+  let failures = 0;
+  let idle = 0;
+  while (Date.now() - started < waitMs) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    const snapshot = await session.post('/api/poll', { context: chat, log_from: version }).catch(() => null);
+    const state = snapshot?.ok ? snapshot.responseJson : null;
+    if (!state) {
+      failures += 1;
+      if (failures >= 8) return outcome({ ok: false, error: `${session.label} stopped responding.` });
+      continue;
+    }
+    failures = 0;
+    version = Number(state.log_version) || version;
+    for (const entry of Array.isArray(state.logs) ? state.logs : []) entries.set(entry.no, entry);
+    const answer = topologyAnswerFromLog(entries, state.log_progress_active === true);
+    if (answer) {
+      const text = String(answer.content || answer.heading || '');
+      return outcome(answer.type === 'error' ? { ok: false, error: text } : { ok: true, assistantText: text });
+    }
+    // Someone may stop the agent in its own window, and then no answer comes.
+    idle = state.log_progress_active === true ? 0 : idle + 1;
+    if (idle >= 10) return outcome({ ok: false, error: `${session.label} stopped without an answer.` });
+  }
+  return outcome({ ok: true, pending: true });
 }
 
 function splitSetCookieHeader(value) {
@@ -5472,36 +5518,37 @@ async function saveTeamSecrets(session, topology, nodeId, tokens = {}) {
 
 async function writeTeamSkill(docker, topology, nodeId) {
   const containerId = topologyContainerIdFromNodeId(nodeId);
-  if (!containerId) return;
-  const team = teamBrief.teamForNode(topology, nodeId);
-  if (!team) {
-    await removeTeamSkill(docker, containerId);
-    return;
-  }
-  await docker.ensureContainerDirectory(containerId, path.posix.dirname(teamBrief.TEAM_SKILL_DIR));
-  await docker.ensureContainerDirectory(containerId, teamBrief.TEAM_SKILL_DIR);
-  await docker.writeContainerTextFile(containerId, teamBrief.TEAM_SKILL_FILE, teamBrief.teamSkillMarkdown(team));
+  if (containerId) await writeTeamFiles(docker, containerId, teamBrief.teamForNode(topology, nodeId));
 }
 
-async function removeTeamSkill(docker, containerId) {
-  if (await docker.readContainerTextFile(containerId, teamBrief.TEAM_SKILL_FILE) === null) return;
-  try {
-    await docker.removeContainerDirectory(containerId, teamBrief.TEAM_SKILL_DIR);
-  } catch {
-    // Nothing can be deleted inside a stopped container; an empty file is no skill either.
-    await docker.writeContainerTextFile(containerId, teamBrief.TEAM_SKILL_FILE, '');
+async function writeTeamFiles(docker, containerId, team) {
+  for (const [file, text] of Object.entries(teamBrief.teamFiles(team))) {
+    if (text) {
+      const directory = path.posix.dirname(file);
+      await docker.ensureContainerDirectory(containerId, path.posix.dirname(directory));
+      await docker.ensureContainerDirectory(containerId, directory);
+      await docker.writeContainerTextFile(containerId, file, text);
+    } else if (await docker.readContainerTextFile(containerId, file) !== null) {
+      try {
+        await docker.removeContainerPath(containerId, file === teamBrief.TEAM_SKILL_FILE ? teamBrief.TEAM_SKILL_DIR : file);
+      } catch {
+        // Nothing can be deleted inside a stopped container; Agent Zero skips empty files.
+        await docker.writeContainerTextFile(containerId, file, '');
+      }
+    }
   }
 }
 
-// A remote Instance has no Docker here, so its skill goes through its own Web UI API.
+// A remote Instance has no Docker here, so its files go through its own Web UI API.
 async function writeRemoteTeamSkill(session, topology, nodeId) {
-  const team = teamBrief.teamForNode(topology, nodeId);
-  const result = team
-    ? await session.post('/api/edit_work_dir_file', { path: teamBrief.TEAM_SKILL_FILE, content: teamBrief.teamSkillMarkdown(team) })
-    : await session.post('/api/skills', { action: 'delete', skill_path: teamBrief.TEAM_SKILL_DIR });
-  const gone = !team && /not found/iu.test(result.responseJson?.error || '');
-  if (result.responseJson?.ok !== true && !gone) {
-    throw topologyOperationError(`${session.label} did not save its team instructions.`, 'TOPOLOGY_TEAM_SKILL_FAILED');
+  for (const [file, text] of Object.entries(teamBrief.teamFiles(teamBrief.teamForNode(topology, nodeId)))) {
+    const { responseJson } = text
+      ? await session.post('/api/edit_work_dir_file', { path: file, content: text })
+      : file === teamBrief.TEAM_SKILL_FILE
+        ? await session.post('/api/skills', { action: 'delete', skill_path: teamBrief.TEAM_SKILL_DIR })
+        : await session.post('/api/delete_work_dir_file', { path: file, currentPath: path.posix.dirname(file) });
+    const done = text ? responseJson?.ok === true : responseJson && (!responseJson.error || /not found/iu.test(responseJson.error));
+    if (!done) throw topologyOperationError(`${session.label} did not save its team instructions.`, 'TOPOLOGY_TEAM_SKILL_FAILED');
   }
 }
 
@@ -5830,10 +5877,7 @@ async function sendTopologyMessageNow(payload = {}) {
     };
   }
 
-  const session = await openAgentZero(targetNodeId);
-  const result = normalizeTopologyMessageResult(
-    await session.post('/api/message', topologyMessagePayload(message, payload?.contextId || ''), 60000)
-  );
+  const result = await askAgentZero(await openAgentZero(targetNodeId), message, payload?.contextId);
   return {
     direction,
     protocol: 'message',
@@ -6443,7 +6487,7 @@ async function startLocalInstance(containerId) {
 
 // A clone is a new Instance: it starts without the links and tokens of its source.
 async function dropClonedTeam(docker, containerId) {
-  await removeTeamSkill(docker, containerId);
+  await writeTeamFiles(docker, containerId, null);
   const secretsPath = `${WORKSPACE_MOUNT_TARGET}/secrets.env`;
   const secrets = await docker.readContainerTextFile(containerId, secretsPath, { maxBytes: 1024 * 1024 });
   const merged = teamBrief.mergeTeamSecrets(secrets);
@@ -7904,7 +7948,7 @@ module.exports = {
     dropClonedTeam,
     writeRemoteTeamSkill,
     writeTeamSkill,
-    topologyMessagePayload,
+    askAgentZero,
     normalizeTopologyMessageResult,
     topologyRuntimeErrorFromLogLines,
     topologyLatestRunningA2aTaskIdFromLogLines,
