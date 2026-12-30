@@ -7,6 +7,8 @@ const net = require('node:net');
 const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const zlib = require('node:zlib');
 const { app } = require('electron');
@@ -47,6 +49,8 @@ const RUNTIME_SETUP_RUNONCE_VALUE = 'AgentZeroLauncherResumeRuntimeSetup';
 const execFileAsync = promisify(execFile);
 const AGENT_ZERO_CONTAINER_ROOT = '/a0';
 const WORKSPACE_MOUNT_TARGET = '/a0/usr';
+const SANDBOX_STORE_TARGET = '/a0/sandboxes';
+const RUNTIME_ID_ENV_KEY = 'A0_PERSISTENT_RUNTIME_ID';
 const STORAGE_MODE_HOST_DIRECTORY = 'host_directory';
 const STORAGE_MODE_NAMED_VOLUME = 'named_volume';
 const STORAGE_MODE_EPHEMERAL = 'ephemeral';
@@ -3297,12 +3301,30 @@ function sourceCloneImageRef(inspect) {
   throw makeDockerManagerError('SOURCE_IMAGE_NOT_FOUND', 'The source Instance image is unavailable.');
 }
 
-function cloneEnvironment(env, hostConfig) {
-  const list = Array.isArray(env) ? [...env] : [];
-  const mountsSourceTree = (Array.isArray(hostConfig?.Mounts) && hostConfig.Mounts.some((mount) =>
+function mountsSourceTree(hostConfig) {
+  return (Array.isArray(hostConfig?.Mounts) && hostConfig.Mounts.some((mount) =>
     String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '') === '/a0')) ||
     (Array.isArray(hostConfig?.Binds) && hostConfig.Binds.some((bind) => /:\/a0(?::[^:]*)?$/u.test(String(bind))));
-  if (!mountsSourceTree) return list;
+}
+
+// Sandboxes belong to one runtime ID, so a clone cannot use the store its source has mounted.
+function isolateCloneSandboxes(createOptions) {
+  const hostConfig = createOptions.HostConfig;
+  if (Array.isArray(hostConfig.Mounts)) {
+    hostConfig.Mounts = hostConfig.Mounts.filter((mount) =>
+      String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '') !== SANDBOX_STORE_TARGET);
+  }
+  if (Array.isArray(hostConfig.Binds)) {
+    hostConfig.Binds = hostConfig.Binds.filter((bind) => !/:\/a0\/sandboxes\/*(?::[^:]*)?$/u.test(String(bind)));
+  }
+  if (mountsSourceTree(hostConfig)) {
+    createOptions.Volumes = { ...createOptions.Volumes, [SANDBOX_STORE_TARGET]: {} };
+  }
+}
+
+function cloneEnvironment(env, hostConfig) {
+  const list = Array.isArray(env) ? [...env] : [];
+  if (!mountsSourceTree(hostConfig)) return list;
 
   const countEntry = [...list].reverse().find((entry) => String(entry).startsWith('GIT_CONFIG_COUNT='));
   const count = countEntry ? Number(countEntry.slice('GIT_CONFIG_COUNT='.length)) : 0;
@@ -3527,6 +3549,40 @@ async function copySelectedWorkspaceData(docker, sourceContainerId, targetContai
     selectedCategories,
     fullWorkspace: false
   };
+}
+
+// Agent Zero derives its auth token from this ID. Write a new one instead of only dropping
+// the source's: some images ship an ID and restore it into a workspace that has no .env.
+async function assignCloneRuntimeId(docker, containerId) {
+  let header = { mode: 0o644 };
+  let text = '';
+  try {
+    const source = await docker.getContainerPathArchive(containerId, `${WORKSPACE_MOUNT_TARGET}/.env`);
+    const extract = tarStream.extract();
+    extract.on('entry', (entryHeader, stream, next) => {
+      header = entryHeader;
+      readStreamBuffer(stream, 1024 * 1024).then((data) => {
+        text = data.toString('utf8');
+        next();
+      }, next);
+    });
+    await pipeline(source, extract);
+  } catch (error) {
+    if (error?.code !== 'NOT_FOUND') throw error;
+  }
+
+  if (header.type && header.type !== 'file') {
+    throw makeDockerManagerError('CLONE_ENV_UNSUPPORTED', 'This Instance cannot be cloned because /a0/usr/.env is not a regular file.');
+  }
+
+  const lines = text.split('\n').filter((line) => envLineKey(line) !== RUNTIME_ID_ENV_KEY);
+  if (lines[lines.length - 1] === '') lines.pop();
+  lines.push(`${RUNTIME_ID_ENV_KEY}=${randomBytes(16).toString('hex')}`, '');
+
+  const pack = tarStream.pack();
+  pack.entry({ name: 'usr/.env', mode: header.mode, uid: header.uid, gid: header.gid }, lines.join('\n'));
+  pack.finalize();
+  await docker.putContainerPathArchive(containerId, AGENT_ZERO_CONTAINER_ROOT, pack);
 }
 
 function makeDockerManagerError(code, message) {
@@ -4176,6 +4232,8 @@ async function buildCloneCreateOptions(inspect, containerId, imageRef, storagePr
   if (typeof config.AttachStderr === 'boolean') createOptions.AttachStderr = config.AttachStderr;
   if (typeof config.StopSignal === 'string' && config.StopSignal) createOptions.StopSignal = config.StopSignal;
   if (Number.isFinite(Number(config.StopTimeout))) createOptions.StopTimeout = Math.max(0, Math.floor(Number(config.StopTimeout)));
+
+  if (options?.migrationSource !== true) isolateCloneSandboxes(createOptions);
 
   const workspaceStorage = await resolveWorkspaceStorage({
     preferences: storagePreferences || await stateStore.readStoragePreferences(),
@@ -5236,6 +5294,8 @@ async function cloneLocalInstance(containerId, options = {}) {
         );
       }
 
+      await assignCloneRuntimeId(docker, createdContainerId);
+
       // Before its first start, and an error ends the clone: it must not act on what belongs to its source.
       await _instanceListener('instance-cloned', { id: `local:${createdContainerId}`, sourceId: `local:${target.containerId}` });
 
@@ -5248,7 +5308,7 @@ async function cloneLocalInstance(containerId, options = {}) {
       logDockerManagerError('cloneLocalInstance', error, { opId, containerId: id, sourceImageRef });
       try {
         if (docker && createdContainerId) {
-          await docker.deleteContainer(createdContainerId, { force: true });
+          await docker.deleteContainer(createdContainerId, { force: true, v: true });
         }
       } catch {
         // ignore cleanup failure
@@ -6595,6 +6655,7 @@ module.exports = {
     filterEnvTextForClone,
     filterSettingsJsonForClone,
     copySelectedWorkspaceData,
+    assignCloneRuntimeId,
     workspaceTarEntryFromBackupEntry,
     buildAgentZeroBackupMetadata,
     createAgentZeroBackupZip,
