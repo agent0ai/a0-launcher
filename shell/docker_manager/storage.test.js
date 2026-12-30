@@ -38,7 +38,8 @@ const {
   filterEnvTextForClone,
   filterSettingsJsonForClone,
   copySelectedWorkspaceData,
-  assignCloneRuntimeId,
+  assignRuntimeId,
+  createAndStartInstance,
   workspaceTarEntryFromBackupEntry,
   buildAgentZeroBackupMetadata,
   createAgentZeroBackupZip,
@@ -1063,8 +1064,8 @@ test('clone replaces the source runtime ID and keeps the rest of its .env', asyn
     { mode: 0o600, uid: 1000, gid: 1000 },
     '# notes\nAUTH_LOGIN=dev1\n\nA0_PERSISTENT_RUNTIME_ID=source-id\n\nAPI_KEY_OPENAI=sk-test\n'
   );
-  await assignCloneRuntimeId(docker, 'clone-id');
-  await assignCloneRuntimeId(docker, 'clone-id');
+  await assignRuntimeId(docker, 'clone-id');
+  await assignRuntimeId(docker, 'clone-id');
 
   const [first, second] = docker.written;
   assert.match(first.text, /^# notes\nAUTH_LOGIN=dev1\n\n\nAPI_KEY_OPENAI=sk-test\nA0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/);
@@ -1075,14 +1076,41 @@ test('clone replaces the source runtime ID and keeps the rest of its .env', asyn
 
 test('clone without a .env still gets its own runtime ID', async () => {
   const docker = fakeEnvDocker(null);
-  await assignCloneRuntimeId(docker, 'clone-id');
+  await assignRuntimeId(docker, 'clone-id');
   assert.match(docker.written[0].text, /^A0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/);
 });
 
 test('clone refuses to replace a linked .env', async () => {
   const docker = fakeEnvDocker({ type: 'symlink', linkname: '/run/secrets/a0.env' });
-  await assert.rejects(assignCloneRuntimeId(docker, 'clone-id'), { code: 'CLONE_ENV_UNSUPPORTED' });
+  await assert.rejects(assignRuntimeId(docker, 'clone-id'), { code: 'CLONE_ENV_UNSUPPORTED' });
   assert.equal(docker.written.length, 0);
+});
+
+test('new Instances get their own runtime ID and reused workspaces keep theirs', async () => {
+  const shipped = 'A0_PERSISTENT_RUNTIME_ID=shipped-id\n';
+  const start = async (storage, body, volumes = []) => {
+    const docker = fakeEnvDocker(body === null ? null : { mode: 0o644 }, body);
+    const calls = [];
+    docker.listVolumes = async () => { calls.push('list'); return volumes.map((name) => ({ name })); };
+    docker.createContainer = async () => { calls.push('create'); return { containerId: 'new-id' }; };
+    docker.startContainer = async () => { calls.push(`start after ${docker.written.length} writes`); };
+    assert.equal(await createAndStartInstance(docker, {}, storage), 'new-id');
+    return { calls, text: docker.written[0]?.text ?? null };
+  };
+  const volume = { mode: 'named_volume', volumeName: 'work' };
+  const exact = { mode: 'host_directory', hostPathMode: 'exact' };
+  const ownId = /^A0_PERSISTENT_RUNTIME_ID=[0-9a-f]{32}\n$/;
+
+  const created = await start(volume, shipped);
+  assert.match(created.text, ownId);
+  assert.deepEqual(created.calls, ['list', 'create', 'start after 1 writes']);
+  assert.match((await start({ mode: 'ephemeral' }, shipped)).text, ownId);
+  assert.match((await start({ mode: 'host_directory', hostPathMode: 'per_instance' }, null)).text, ownId);
+  assert.match((await start(exact, null)).text, ownId);
+  assert.match((await start(exact, 'A0_PERSISTENT_RUNTIME_ID=\n')).text, ownId);
+
+  assert.equal((await start(exact, shipped)).text, null);
+  assert.equal((await start(volume, shipped, ['work'])).text, null);
 });
 
 test('launcher backup metadata matches Agent Zero core /a0/usr backup shape', () => {
