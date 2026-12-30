@@ -49,7 +49,7 @@ const RUNTIME_SETUP_RUNONCE_VALUE = 'AgentZeroLauncherResumeRuntimeSetup';
 const execFileAsync = promisify(execFile);
 const AGENT_ZERO_CONTAINER_ROOT = '/a0';
 const WORKSPACE_MOUNT_TARGET = '/a0/usr';
-const SANDBOX_STORE_TARGET = '/a0/sandboxes';
+const INSTANCE_OWNED_TARGETS = ['/a0/sandboxes', '/a0/tmp'];
 const RUNTIME_ID_ENV_KEY = 'A0_PERSISTENT_RUNTIME_ID';
 const STORAGE_MODE_HOST_DIRECTORY = 'host_directory';
 const STORAGE_MODE_NAMED_VOLUME = 'named_volume';
@@ -3307,18 +3307,20 @@ function mountsSourceTree(hostConfig) {
     (Array.isArray(hostConfig?.Binds) && hostConfig.Binds.some((bind) => /:\/a0(?::[^:]*)?$/u.test(String(bind))));
 }
 
-// Sandboxes belong to one runtime ID, so a clone cannot use the store its source has mounted.
-function isolateCloneSandboxes(createOptions) {
+// Sandboxes belong to one runtime ID, and a running Agent Zero locks its socket in /a0/tmp,
+// so a clone cannot use what its source has there.
+function isolateCloneRuntime(createOptions) {
   const hostConfig = createOptions.HostConfig;
   if (Array.isArray(hostConfig.Mounts)) {
     hostConfig.Mounts = hostConfig.Mounts.filter((mount) =>
-      String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '') !== SANDBOX_STORE_TARGET);
+      !INSTANCE_OWNED_TARGETS.includes(String(mount?.Target || mount?.Destination || '').replace(/\/+$/, '')));
   }
   if (Array.isArray(hostConfig.Binds)) {
-    hostConfig.Binds = hostConfig.Binds.filter((bind) => !/:\/a0\/sandboxes\/*(?::[^:]*)?$/u.test(String(bind)));
+    hostConfig.Binds = hostConfig.Binds.filter((bind) => !/:\/a0\/(?:sandboxes|tmp)\/*(?::[^:]*)?$/u.test(String(bind)));
   }
   if (mountsSourceTree(hostConfig)) {
-    createOptions.Volumes = { ...createOptions.Volumes, [SANDBOX_STORE_TARGET]: {} };
+    createOptions.Volumes = { ...createOptions.Volumes };
+    for (const target of INSTANCE_OWNED_TARGETS) createOptions.Volumes[target] = {};
   }
 }
 
@@ -4236,7 +4238,7 @@ async function buildCloneCreateOptions(inspect, containerId, imageRef, storagePr
   if (typeof config.StopSignal === 'string' && config.StopSignal) createOptions.StopSignal = config.StopSignal;
   if (Number.isFinite(Number(config.StopTimeout))) createOptions.StopTimeout = Math.max(0, Math.floor(Number(config.StopTimeout)));
 
-  if (options?.migrationSource !== true) isolateCloneSandboxes(createOptions);
+  if (options?.migrationSource !== true) isolateCloneRuntime(createOptions);
 
   const workspaceStorage = await resolveWorkspaceStorage({
     preferences: storagePreferences || await stateStore.readStoragePreferences(),
