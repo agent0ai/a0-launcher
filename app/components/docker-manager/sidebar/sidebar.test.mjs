@@ -91,7 +91,7 @@ function installDom() {
   };
   globalThis.document = {
     readyState: 'loading',
-    addEventListener: () => {},
+    addEventListener: (_type, handler) => { dom.start = handler; },
     querySelectorAll: (selector) => {
       if (selector === '.dm-nav-item') return navItems;
       if (selector === '.dm-tab-content') return panels;
@@ -178,7 +178,7 @@ test('programmatic navigation requests use the same tab path', () => {
   });
 });
 
-test('the side panel lists what can be opened, then what can be started', () => {
+test('the side panel lists what can be opened, local Instances apart from remote ones', () => {
   const state = {
     stateLoaded: true,
     containers: [
@@ -203,17 +203,36 @@ test('the side panel lists what can be opened, then what can be started', () => 
   const model = sidebarModel(state);
   const rows = (list) => list.map(({ name, word, pending }) => [name, word, pending]);
 
-  assert.deepEqual(rows(model.running), [
+  assert.deepEqual(rows(model.local), [
     ['awake', 'Open', false],
     ['waking', 'Starting', true],
-    ['dozing off', 'Stopping', true],
-    ['server', '', false]
+    ['dozing off', 'Stopping', true]
   ]);
-  assert.deepEqual(rows(model.stopped), [['asleep', '', false], ['leaving', 'Deleting', true]]);
-  assert.equal(model.running[0].tone.fg, '#86efac');
+  assert.deepEqual(rows(model.remote), [['server', '', false]]);
+  assert.equal(model.local[0].tone.fg, '#86efac');
   assert.equal(model.versionsHint, '', 'an Instance updates itself, so Versions announces no updates');
-  assert.equal(sidebarModel({ ...state, stateLoaded: false }).showRunning, false);
-  assert.equal(sidebarModel({ stateLoaded: true }).showRunning, false);
+});
+
+test('a group without Instances is not shown, title included', () => {
+  const nodes = {};
+  const node = () => ({
+    dataset: {}, style: {}, classList: { add() {} },
+    append() {}, appendChild() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {}
+  });
+  document.createElement = node;
+  document.getElementById = (id) => (nodes[id] ||= node());
+  dom.start();
+
+  const shown = (state) => {
+    window.dispatchEvent(new CustomEvent('dm:state', { detail: state }));
+    return ['sidebarLocal', 'sidebarRemote'].filter((id) => !nodes[id].hidden);
+  };
+  const containers = [{ containerId: 'a', state: 'running' }];
+  const remoteInstances = [{ id: 'up', url: 'https://up.example', health: { status: 'online' } }];
+  assert.deepEqual(shown({ containers, remoteInstances }), ['sidebarLocal', 'sidebarRemote']);
+  assert.deepEqual(shown({ containers }), ['sidebarLocal']);
+  assert.deepEqual(shown({ remoteInstances }), ['sidebarRemote']);
+  assert.deepEqual(shown({ containers: [{ containerId: 'a', state: 'exited' }] }), []);
 });
 
 test('Versions shows an image download as one percentage across both phases', () => {

@@ -356,53 +356,10 @@ body {
   white-space: nowrap;
 }
 
-.dm-rail-word,
-.dm-rail-empty {
-  color: var(--dm-text-quiet);
-  font-size: var(--dm-text-xs);
-}
-
 .dm-rail-word {
   flex: 0 0 auto;
-}
-
-.dm-rail-empty {
-  margin: 0;
-  padding: 0.25rem 0.75rem;
-}
-
-/* Colour means awake, so a stopped Instance is grey, down to an uploaded icon. */
-.dm-rail-item.is-stopped {
-  color: var(--color-text-muted);
-}
-
-.dm-rail-item.is-stopped .dm-rail-icon {
-  color: var(--dm-brand-grey);
-}
-
-.dm-rail-item.is-stopped img {
-  filter: grayscale(1);
-  opacity: 0.6;
-}
-
-/* Pointing at one turns its icon into what a click does. */
-.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) {
-  color: var(--color-text);
-}
-
-.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) .dm-rail-icon > * {
-  display: none;
-}
-
-.dm-rail-item.is-stopped:not([aria-disabled]):is(:hover, :focus-visible) .dm-rail-icon::before {
-  content: "play_arrow" / "";
-  width: auto;
-  height: auto;
-  background: none;
-  -webkit-mask: none;
-  mask: none;
-  color: var(--color-text);
-  font: 400 var(--dm-icon-lg) / 1 "Material Symbols Outlined";
+  color: var(--dm-text-quiet);
+  font-size: var(--dm-text-xs);
 }
 
 .dm-resource-links {

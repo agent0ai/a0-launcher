@@ -79,8 +79,9 @@ function listOf(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function isRunning(container) {
-  return String(container?.state || "").toLowerCase() === "running";
+function isAwake(container, state) {
+  const operation = backgroundOperationForContainer(state, container?.containerId || "");
+  return String(container?.state || "").toLowerCase() === "running" || operation?.type === "start" || operation?.type === "restart";
 }
 
 function localInstance(container, state) {
@@ -89,16 +90,14 @@ function localInstance(container, state) {
   const color = container?.instanceColor || "";
   const icon = container?.instanceIcon || "";
   const operation = backgroundOperationForContainer(state, containerId);
-  const awake = isRunning(container) || operation?.type === "start" || operation?.type === "restart";
   const isOpen = listOf(state?.instanceTabs?.tabs).some((tab) => tab?.kind === "local" && tab.containerId === containerId);
   return {
     key: containerId || name,
     name,
     icon,
-    awake,
     tone: toneForSeed(containerId || name, color),
     pending: !!operation,
-    word: operation ? backgroundOperationLabel(operation) : awake && isOpen ? "Open" : "",
+    word: operation ? backgroundOperationLabel(operation) : isOpen ? "Open" : "",
     target: { kind: "local", containerId, title: name, color, icon }
   };
 }
@@ -109,7 +108,6 @@ function remoteInstance(instance, state) {
     key: instance.id || instance.url,
     name: instance.name || "Remote instance",
     icon: instance.icon || "",
-    awake: true,
     tone: toneForSeed(remoteInstanceVisualSeed(instance), instance.color || ""),
     pending: false,
     word: isOpen ? "Open" : "",
@@ -117,41 +115,29 @@ function remoteInstance(instance, state) {
   };
 }
 
-// What a click can open now, then what it can start. An unreachable server is neither.
+// What a click can open, so neither a stopped Instance nor an unreachable server.
 function sidebarModel(state = {}) {
-  const local = listOf(state?.containers).map((container) => localInstance(container, state));
-  const remote = listOf(state?.remoteInstances);
   const download = progressLevel(state?.progress);
   return {
-    running: [
-      ...local.filter((instance) => instance.awake),
-      ...remote.filter((instance) => instance?.health?.status === "online").map((instance) => remoteInstance(instance, state))
-    ],
-    stopped: local.filter((instance) => !instance.awake),
-    showRunning: !!state?.stateLoaded && local.length + remote.length > 0,
+    local: listOf(state?.containers).filter((container) => isAwake(container, state)).map((container) => localInstance(container, state)),
+    remote: listOf(state?.remoteInstances).filter((instance) => instance?.health?.status === "online").map((instance) => remoteInstance(instance, state)),
     versionsHint: download !== null ? `${Math.round(download)}%` : ""
   };
-}
-
-function useInstance(instance) {
-  if (instance.pending) return;
-  if (instance.awake) window.dockerManagerActions?.openInstanceUi?.(instance.target);
-  else window.dockerManagerActions?.startLocalInstance?.(instance.target.containerId);
 }
 
 function createRow(instance) {
   const row = document.createElement("button");
   row.type = "button";
-  row.className = `dm-rail-item${instance.awake ? "" : " is-stopped"}`;
+  row.className = "dm-rail-item";
   row.dataset.key = instance.key;
-  row.title = instance.pending ? `${instance.name}: ${instance.word}` : `${instance.awake ? "Open" : "Start"} ${instance.name}`;
+  row.title = instance.pending ? `${instance.name}: ${instance.word}` : `Open ${instance.name}`;
   row.setAttribute("aria-label", row.title);
   // Not `disabled`, which would drop the focus while the Instance is starting.
   if (instance.pending) row.setAttribute("aria-disabled", "true");
 
   const icon = document.createElement("span");
   icon.className = "dm-rail-icon";
-  if (instance.awake) icon.style.color = instance.tone.fg;
+  icon.style.color = instance.tone.fg;
   if (instance.pending) icon.appendChild(createInstanceIcon({ loading: true }));
   else if (normalizedInstanceIconId(instance.icon)) icon.appendChild(createInstanceIcon({ icon: instance.icon }));
   else icon.classList.add("is-symbol");
@@ -167,32 +153,29 @@ function createRow(instance) {
     word.textContent = instance.word;
     row.appendChild(word);
   }
-  row.addEventListener("click", () => useInstance(instance));
+  row.addEventListener("click", () => {
+    if (!instance.pending) window.dockerManagerActions?.openInstanceUi?.(instance.target);
+  });
   return row;
 }
 
 let lastRowsKey = "";
 
-function renderRows({ running, stopped }) {
-  const key = JSON.stringify([running, stopped]);
+function renderRows({ local, remote }) {
+  const key = JSON.stringify([local, remote]);
   if (key === lastRowsKey) return;
   lastRowsKey = key;
   const focusedKey = document.activeElement?.closest?.(".dm-rail-item")?.dataset.key;
-  byId("sidebarRunningList").replaceChildren(...running.map(createRow));
-  byId("sidebarStoppedList").replaceChildren(...stopped.map(createRow));
-  if (!running.length) {
-    const empty = document.createElement("p");
-    empty.className = "dm-rail-empty";
-    empty.textContent = "Nothing is running";
-    byId("sidebarRunningList").appendChild(empty);
+  for (const [id, instances] of [["sidebarLocal", local], ["sidebarRemote", remote]]) {
+    byId(id).hidden = !instances.length;
+    byId(`${id}List`).replaceChildren(...instances.map(createRow));
   }
-  // The focus follows an Instance from one list to the other.
+  // The rows are new, so the focus goes back to the Instance it was on.
   if (focusedKey) [...document.querySelectorAll(".dm-rail-item")].find((row) => row.dataset.key === focusedKey)?.focus();
 }
 
 function render(state = window.__dmLastState || {}) {
-  const section = byId("sidebarRunning");
-  if (!section) return;
+  if (!byId("sidebarLocal")) return;
   const model = sidebarModel(state);
 
   const hint = byId("versionsNavHint");
@@ -201,8 +184,6 @@ function render(state = window.__dmLastState || {}) {
     hint.textContent = model.versionsHint;
   }
 
-  section.hidden = !model.showRunning;
-  byId("sidebarStopped").hidden = !model.showRunning || !model.stopped.length;
   renderRows(model);
 }
 
