@@ -3266,13 +3266,16 @@ function findCommandOnPath(command) {
     return '';
   }
 
-  try {
-    const found = childProcess.spawnSync('sh', ['-lc', `command -v ${shellSingleQuote(cmd)}`], {
-      encoding: 'utf8'
-    });
-    if (found.status === 0) return firstPathLine(found.stdout);
-  } catch {
-    // ignore
+  // A failing line in ~/.profile ends the login shell before the lookup, so also try without it.
+  for (const flags of ['-lc', '-c']) {
+    try {
+      const found = childProcess.spawnSync('sh', [flags, `command -v ${shellSingleQuote(cmd)}`], {
+        encoding: 'utf8'
+      });
+      if (found.status === 0) return firstPathLine(found.stdout);
+    } catch {
+      // ignore
+    }
   }
   return '';
 }

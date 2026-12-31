@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const vm = require('node:vm');
@@ -192,4 +194,23 @@ test('startup updates compatible installations and reserves the installer for mi
     assert.equal(await context.ensureA0CliInstalled({ force: scenario.force }), '/bin/a0');
     assert.deepEqual(calls, scenario.expected ? [scenario.expected] : []);
   }
+});
+
+test('commands are found even when the login profile fails', { skip: process.platform === 'win32' }, (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'a0-profile-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(home, '.profile'), '. "/missing/env"\nexit 2\n');
+
+  const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  const between = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
+  const context = vm.createContext({
+    process,
+    childProcess: {
+      spawnSync: (command, args, options) => spawnSync(command, args, { ...options, env: { ...process.env, HOME: home } })
+    }
+  });
+  vm.runInContext(between('function shellSingleQuote(', 'function powerShellSingleQuote('), context);
+  vm.runInContext(between('function firstPathLine(', 'function findA0CliCommandBinary('), context);
+  assert.match(context.findCommandOnPath('env'), /\/env$/);
+  assert.equal(context.findCommandOnPath('a0-no-such-command'), '');
 });
