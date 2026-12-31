@@ -19,6 +19,7 @@ const {
   workspaceStorageFromInspect,
   workspaceHostPathFromInspect,
   workspaceStorageRemovalPlanFromInspect,
+  deleteContainerAndDisposableVolumes,
   removeWorkspaceStorageAfterContainerDelete,
   normalizeDeleteLocalInstanceOptions,
   waitForUiReachable,
@@ -703,6 +704,32 @@ test('host workspace deletion empties the bind mount through Docker before remov
   assert.deepEqual(calls, [['sha256:image-id', hostPath]]);
   await assert.rejects(fs.stat(hostPath), { code: 'ENOENT' });
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test('deleting a container removes only unnamed volumes that are known to be disposable', async () => {
+  const unnamed = (Destination) => ({ Type: 'volume', Name: 'a'.repeat(64), Destination });
+  const removesVolumes = async (inspectContainer) => {
+    const calls = [];
+    await deleteContainerAndDisposableVolumes({
+      inspectContainer,
+      async deleteContainer(id, options) { calls.push([id, options]); }
+    }, 'instance');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'instance');
+    assert.equal(calls[0][1].force, true);
+    return calls[0][1].v;
+  };
+  const withMounts = (...Mounts) => removesVolumes(async () => ({ Mounts }));
+
+  const runtime = ['/init', '/root', '/var/lib/tuxee', '/a0/sandboxes', '/a0/tmp'].map(unnamed);
+  const named = { Type: 'volume', Name: 'a0-launcher-main', Destination: WORKSPACE_MOUNT_TARGET };
+  const folder = { Type: 'bind', Source: '/home/me/agent-zero/main/usr', Destination: WORKSPACE_MOUNT_TARGET };
+  assert.equal(await withMounts(...runtime, named), true);
+  assert.equal(await withMounts(...runtime, folder), true);
+  for (const target of [WORKSPACE_MOUNT_TARGET, '/a0', '/var/lib/postgresql/data']) {
+    assert.equal(await withMounts(...runtime, unnamed(target)), false, target);
+  }
+  assert.equal(await removesVolumes(async () => { throw new Error('inspect failed'); }), false);
 });
 
 test('clone create options replace source workspace mounts with a fresh workspace', async () => {

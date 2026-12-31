@@ -50,6 +50,7 @@ const execFileAsync = promisify(execFile);
 const AGENT_ZERO_CONTAINER_ROOT = '/a0';
 const WORKSPACE_MOUNT_TARGET = '/a0/usr';
 const INSTANCE_OWNED_TARGETS = ['/a0/sandboxes', '/a0/tmp'];
+const DISPOSABLE_VOLUME_TARGETS = [...INSTANCE_OWNED_TARGETS, '/init', '/root', '/var/lib/tuxee'];
 const RUNTIME_ID_ENV_KEY = 'A0_PERSISTENT_RUNTIME_ID';
 const STORAGE_MODE_HOST_DIRECTORY = 'host_directory';
 const STORAGE_MODE_NAMED_VOLUME = 'named_volume';
@@ -1165,6 +1166,16 @@ function workspaceStorageRemovalPlanFromInspect(inspect) {
     return volumeName ? { type: STORAGE_MODE_NAMED_VOLUME, volumeName } : null;
   }
   return null;
+}
+
+// Docker removes only unnamed volumes with a container. If one is not known to be disposable,
+// all stay: it may hold a workspace or a custom image's data.
+async function deleteContainerAndDisposableVolumes(docker, containerId) {
+  const inspect = await docker.inspectContainer(containerId).catch(() => null);
+  const disposable = Array.isArray(inspect?.Mounts) && inspect.Mounts
+    .filter((mount) => mount?.Type === 'volume' && /^[0-9a-f]{64}$/.test(mount.Name))
+    .every((mount) => DISPOSABLE_VOLUME_TARGETS.includes(mount.Destination));
+  await docker.deleteContainer(containerId, { force: true, v: disposable });
 }
 
 async function removeWorkspaceStorageAfterContainerDelete(docker, inspect) {
@@ -4972,7 +4983,7 @@ async function enforceRetention(docker, imageRepo, policy) {
   for (const r of toDelete) {
     if (!r.containerId) continue;
     try {
-      await docker.deleteContainer(r.containerId, { force: true });
+      await deleteContainerAndDisposableVolumes(docker, r.containerId);
     } catch {
       // best-effort retention cleanup
     }
@@ -5318,7 +5329,7 @@ async function cloneLocalInstance(containerId, options = {}) {
       logDockerManagerError('cloneLocalInstance', error, { opId, containerId: id, sourceImageRef });
       try {
         if (docker && createdContainerId) {
-          await docker.deleteContainer(createdContainerId, { force: true, v: true });
+          await deleteContainerAndDisposableVolumes(docker, createdContainerId);
         }
       } catch {
         // ignore cleanup failure
@@ -5460,7 +5471,7 @@ async function migrateLocalInstanceStorage(containerId, options = {}) {
       logDockerManagerError('migrateLocalInstanceStorage', error, { opId, containerId: id, cloneImageRef });
       try {
         if (docker && createdContainerId) {
-          await docker.deleteContainer(createdContainerId, { force: true });
+          await deleteContainerAndDisposableVolumes(docker, createdContainerId);
         }
       } catch {
         // ignore cleanup failure
@@ -5719,7 +5730,7 @@ async function deleteRetainedInstance(containerId) {
         throw err;
       }
 
-      await docker.deleteContainer(id, { force: true });
+      await deleteContainerAndDisposableVolumes(docker, id);
       await stateStore.deleteLocalInstanceName(id).catch(() => {});
       await stateStore.deleteLocalInstanceAppearance(id).catch(() => {});
       await stateStore.deleteLocalInstanceCredentials(id).catch(() => {});
@@ -5774,7 +5785,7 @@ async function deleteLocalInstance(containerId, options = {}) {
         : '';
       const inspect = deleteOptions.removeStorage ? await docker.inspectContainer(target.containerId) : null;
 
-      await docker.deleteContainer(target.containerId, { force: true });
+      await deleteContainerAndDisposableVolumes(docker, target.containerId);
       let storageError = null;
       if (inspect) {
         try {
@@ -5944,7 +5955,7 @@ async function updateToLatest(dataLossAck) {
       // Best-effort rollback if a previous active was retained and new start failed.
       try {
         if (createdNew && createdNew.containerId) {
-          await docker.deleteContainer(createdNew.containerId, { force: true });
+          await deleteContainerAndDisposableVolumes(docker, createdNew.containerId);
         }
       } catch {
         // ignore
@@ -6177,7 +6188,7 @@ async function activateTag(tag, dataLossAck, options = {}) {
 
       try {
         if (createdNew && createdNew.containerId) {
-          await docker.deleteContainer(createdNew.containerId, { force: true });
+          await deleteContainerAndDisposableVolumes(docker, createdNew.containerId);
         }
       } catch {
         // ignore
@@ -6644,6 +6655,7 @@ module.exports = {
     workspaceStorageFromInspect,
     workspaceHostPathFromInspect,
     workspaceStorageRemovalPlanFromInspect,
+    deleteContainerAndDisposableVolumes,
     removeWorkspaceStorageAfterContainerDelete,
     normalizeDeleteLocalInstanceOptions,
     waitForUiReachable,
