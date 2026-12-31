@@ -1,6 +1,6 @@
 {
   "name": "a0-launcher",
-  "version": "1.11",
+  "version": "1.12",
   "description": "Agent Zero Launcher - Desktop application shell",
   "main": "shell/main.js",
   "scripts": {
